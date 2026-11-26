@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef } from "react";
-import { useFreeBrowseStore } from "@/store";
+import {
+  getDefaultFreeBrowseStore,
+  useFreeBrowseStore,
+  useFreeBrowseStoreApi,
+  type FreeBrowseStoreApi,
+} from "@/store";
 import type { ZarrStream } from "@/store/zarr-slice";
 import { SLICE_TYPE } from "@niivue/niivue";
 import type {
@@ -9,7 +14,7 @@ import type {
   PropertyChangeDetail,
   SlicePointerEvent,
 } from "@niivue/niivue";
-import { getFreeBrowseConfig } from "@/lib/deployment-config";
+import { useFreeBrowseConfig } from "@/lib/config-context";
 import { describeLoadError } from "@/lib/load-errors";
 import { gpuMemoryFor, preferredBackend } from "@/lib/rendering";
 import { clearZarrDiskCache, describeZarr, streamZarr } from "@/lib/zarr";
@@ -158,8 +163,11 @@ export function viewCentreFraction(view: {
  * How a stream should spend its budget right now, from the zarr settings: the
  * options niivue takes when a store is opened, and again on a running stream.
  */
-export function currentStreamPlan(levelCount?: number) {
-  const state = useFreeBrowseStore.getState();
+export function currentStreamPlan(
+  levelCount?: number,
+  storeApi: FreeBrowseStoreApi = getDefaultFreeBrowseStore(),
+) {
+  const state = storeApi.getState();
   const backend = state.activeBackend ?? preferredBackend(state.useWebGpu);
   const settings = state.zarrSettings;
   const finest = Math.max(0, Math.round(state.zarrFinestLevel) || 0);
@@ -179,6 +187,8 @@ export function currentStreamPlan(levelCount?: number) {
  * optionally one more on top. Inert unless the UI is in zarr mode.
  */
 export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
+  const config = useFreeBrowseConfig();
+  const storeApi = useFreeBrowseStoreApi();
   const setShowUploader = useFreeBrowseStore((s) => s.setShowUploader);
   const setCurrentImageIndex = useFreeBrowseStore(
     (s) => s.setCurrentImageIndex,
@@ -197,7 +207,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
   // not mistaken for the user deleting a layer.
   const busyRef = useRef(false);
 
-  const streams = () => useFreeBrowseStore.getState().zarrStreams;
+  const streams = useCallback(() => storeApi.getState().zarrStreams, [storeApi]);
 
   // Stream one store and return its record. Throws on failure, with the
   // message to show; `colormapError` reports a colormap that was not found.
@@ -244,8 +254,8 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
         // An overlay keeps the scene, and leaves the coarse backdrop to the
         // base: niivue installs every stream's floor as the base volume's.
         ...(role === "overlay" ? { replace: false, coarseFloor: false } : {}),
-        plan: currentStreamPlan(),
-        persist: useFreeBrowseStore.getState().zarrSettings.diskCache,
+        plan: currentStreamPlan(undefined, storeApi),
+        persist: storeApi.getState().zarrSettings.diskCache,
       });
       handlesRef.current.set(streamed.volumeId, streamed.volume);
       return {
@@ -262,7 +272,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
             : null,
       };
     },
-    [],
+    [storeApi, streams],
   );
 
   // Run one load: status, canvas, bookkeeping and error reporting around
@@ -311,6 +321,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
     },
     [
       nvRef,
+      streams,
       setShowUploader,
       incrementVolumeVersion,
       setUrlLoadStatus,
@@ -357,7 +368,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
         return colormapError;
       });
     },
-    [runLoad, streamOne, setZarrStreams, setCurrentImageIndex],
+    [runLoad, streamOne, streams, setZarrStreams, setCurrentImageIndex],
   );
 
   // Open several stores in order: the first is the base, the rest go on top.
@@ -421,7 +432,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
       });
       if (requests.length > 0) await openZarrStores(requests);
     },
-    [nvRef, openZarrStores],
+    [nvRef, streams, openZarrStores],
   );
 
   // Stream every open store again as it is (after a setting that only takes
@@ -440,7 +451,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
         };
       }),
     );
-  }, [nvRef, openZarrStores]);
+  }, [nvRef, streams, openZarrStores]);
 
   // Settings that niivue takes on a running stream: apply them as they change.
   const zarrSettings = useFreeBrowseStore((s) => s.zarrSettings);
@@ -450,14 +461,14 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
     for (const stream of streams()) {
       const handle = handlesRef.current.get(stream.volumeId);
       if (!handle) continue;
-      const plan = currentStreamPlan(stream.description.levels.length);
+      const plan = currentStreamPlan(stream.description.levels.length, storeApi);
       handle.setSwapPolicy(plan.swapPolicy);
       void handle
         .setBudgetPlan(plan.budgetPlan)
         .then(() => handle.setMaxDetail(plan.minLevel))
         .catch((error) => console.error("Error applying zarr settings:", error));
     }
-  }, [zarrSettings, zarrFinestLevel, activeBackend]);
+  }, [zarrSettings, zarrFinestLevel, activeBackend, storeApi, streams]);
 
   // The disk cache is chosen when a store is opened: open them again when it
   // changes, and delete what was stored once it is off.
@@ -478,7 +489,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
   // much of the viewed part is still arriving.
   useEffect(() => {
     const nv = nvRef.current;
-    if (!nv || useFreeBrowseStore.getState().appMode !== "zarr") return;
+    if (!nv || storeApi.getState().appMode !== "zarr") return;
 
     const onVolumeRemoved = () => {
       if (busyRef.current) return;
@@ -517,14 +528,14 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
       nv.removeEventListener("chunkStreamIdle", onIdle);
       setZarrProgress(null);
     };
-  }, [nvRef, setZarrStreams, setZarrProgress, setCurrentImageIndex, setShowUploader]);
+  }, [nvRef, storeApi, streams, setZarrStreams, setZarrProgress, setCurrentImageIndex, setShowUploader]);
 
   // Detail follows the view: after a pan, fetch the finest bricks for what is
   // on screen (see viewCentreFraction). A crosshair move takes the focus back
   // by itself, since niivue re-plans around the crosshair on every move.
   useEffect(() => {
     const nv = nvRef.current;
-    if (!nv || useFreeBrowseStore.getState().appMode !== "zarr") return;
+    if (!nv || storeApi.getState().appMode !== "zarr") return;
 
     let hoveredSlice: number | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -537,7 +548,7 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
     const refocus = () => {
       timer = null;
       // A uniform plan has no focus to move.
-      if (useFreeBrowseStore.getState().zarrSettings.detailPreset === "uniform")
+      if (storeApi.getState().zarrSettings.detailPreset === "uniform")
         return;
       const base = streams()[0];
       const handle = base && handlesRef.current.get(base.volumeId);
@@ -568,13 +579,13 @@ export function useZarrStream(nvRef: React.RefObject<NiiVue | null>) {
       if (timer) clearTimeout(timer);
       context.dispose();
     };
-  }, [nvRef]);
+  }, [nvRef, storeApi, streams]);
 
   // Open the stores named in the address on initial load (app only: an
   // embedding host keeps its own query string, see config.readUrlParams).
   useEffect(() => {
-    if (useFreeBrowseStore.getState().appMode !== "zarr") return;
-    if (!getFreeBrowseConfig().readUrlParams) return;
+    if (storeApi.getState().appMode !== "zarr") return;
+    if (!config.readUrlParams) return;
     const requests = zarrParamsFromLocation(window.location);
     if (requests.length > 0) void openZarrStores(requests);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

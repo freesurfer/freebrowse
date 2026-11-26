@@ -13,6 +13,7 @@
 export { mountFreeBrowse } from "@/mount";
 export type { MountOptions, FreeBrowseHandle } from "@/mount";
 export type { FreeBrowseMode } from "@/lib/capabilities";
+export { loadFreeBrowseFile } from "@/lib/load-file";
 export {
   createFreeBrowseInstance,
   DEFAULT_NIIVUE_OPTIONS,

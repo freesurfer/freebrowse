@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useFreeBrowseStore } from "@/store";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,6 +21,7 @@ export default function DiskCacheConfirmationDialog({
   onConfirm,
   onCancel,
 }: DiskCacheConfirmationDialogProps) {
+  const uid = useId();
   const open = useFreeBrowseStore((s) => s.diskCacheConfirmDialogOpen);
   const setOpen = useFreeBrowseStore((s) => s.setDiskCacheConfirmDialogOpen);
   const skip = useFreeBrowseStore((s) => s.skipDiskCacheConfirmation);
@@ -41,11 +43,11 @@ export default function DiskCacheConfirmationDialog({
 
         <div className="flex items-center space-x-2 mt-4">
           <Checkbox
-            id="skip-disk-cache-confirmation"
+            id={`${uid}-skip-disk-cache-confirmation`}
             checked={skip}
             onCheckedChange={(checked) => setSkip(checked === true)}
           />
-          <Label htmlFor="skip-disk-cache-confirmation" className="text-sm">
+          <Label htmlFor={`${uid}-skip-disk-cache-confirmation`} className="text-sm">
             Don't ask me again to confirm turning on the disk cache
           </Label>
         </div>

@@ -1,7 +1,8 @@
+import { useId } from "react";
 import { useFreeBrowseStore } from "@/store";
 import type { ZarrLoadNotice } from "@/store/zarr-slice";
 import { MAX_ZARR_OVERLAYS } from "@/hooks/use-zarr-stream";
-import { getFreeBrowseConfig } from "@/lib/deployment-config";
+import { useFreeBrowseConfig } from "@/lib/config-context";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -56,6 +57,7 @@ function apartReason(notices: ZarrLoadNotice[]): string | null {
  * which reads the store at full resolution on demand.
  */
 export default function ZarrLoadedDialog() {
+  const uid = useId();
   const notices = useFreeBrowseStore((s) => s.zarrLoadNotices);
   const clearNotices = useFreeBrowseStore((s) => s.clearZarrLoadNotices);
   const skip = useFreeBrowseStore((s) => s.skipZarrLoadNotice);
@@ -64,7 +66,7 @@ export default function ZarrLoadedDialog() {
   // opening the streaming view in a new tab instead.
   const hasDrawing = useFreeBrowseStore((s) => s.drawingOptions.enabled);
   // Null in a library host, which has no route to link to.
-  const { zarrViewUrl } = getFreeBrowseConfig();
+  const { zarrViewUrl } = useFreeBrowseConfig();
   // Several stores also get a link that streams them together, when that
   // works; when it does not, a line says why.
   const apart = notices.length > 1 ? apartReason(notices) : null;
@@ -141,11 +143,11 @@ export default function ZarrLoadedDialog() {
 
         <div className="flex items-center space-x-2 mt-4">
           <Checkbox
-            id="skip-zarr-load-notice"
+            id={`${uid}-skip-zarr-load-notice`}
             checked={skip}
             onCheckedChange={(checked) => setSkip(checked === true)}
           />
-          <Label htmlFor="skip-zarr-load-notice" className="text-sm">
+          <Label htmlFor={`${uid}-skip-zarr-load-notice`} className="text-sm">
             Don't show this again
           </Label>
         </div>

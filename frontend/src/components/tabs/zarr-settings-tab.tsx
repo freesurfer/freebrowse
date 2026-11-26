@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { useFreeBrowseStore } from "@/store";
 import { Button } from "@/components/ui/button";
@@ -83,6 +83,7 @@ export default function ZarrSettingsTab({
   onDiskCacheChange,
   onReset,
 }: ZarrSettingsTabProps) {
+  const uid = useId();
   const settings = useFreeBrowseStore((s) => s.zarrSettings);
   const setSettings = useFreeBrowseStore((s) => s.setZarrSettings);
   const finestLevel = useFreeBrowseStore((s) => s.zarrFinestLevel);
@@ -110,11 +111,11 @@ export default function ZarrSettingsTab({
       <ScrollArea className="flex-1 min-h-0">
         <div className="grid gap-4 p-4">
           <div className="space-y-2">
-            <Label htmlFor="zarr-finest-level" className="text-sm font-medium">
+            <Label htmlFor={`${uid}-zarr-finest-level`} className="text-sm font-medium">
               Finest level
             </Label>
             <Select
-              id="zarr-finest-level"
+              id={`${uid}-zarr-finest-level`}
               value={String(Math.min(finestLevel, Math.max(0, levels.length - 1)))}
               disabled={levels.length === 0}
               onChange={(e) => setFinestLevel(Number(e.target.value))}
@@ -135,11 +136,11 @@ export default function ZarrSettingsTab({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="zarr-gpu-memory" className="text-sm font-medium">
+            <Label htmlFor={`${uid}-zarr-gpu-memory`} className="text-sm font-medium">
               GPU memory ({BACKEND_LABEL[backend]})
             </Label>
             <Select
-              id="zarr-gpu-memory"
+              id={`${uid}-zarr-gpu-memory`}
               value={String(gpuMemory)}
               onChange={(e) => onGpuMemoryChange(Number(e.target.value))}
             >
@@ -156,11 +157,11 @@ export default function ZarrSettingsTab({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="zarr-detail-preset" className="text-sm font-medium">
+            <Label htmlFor={`${uid}-zarr-detail-preset`} className="text-sm font-medium">
               Detail preset
             </Label>
             <Select
-              id="zarr-detail-preset"
+              id={`${uid}-zarr-detail-preset`}
               value={settings.detailPreset}
               onChange={(e) =>
                 setSettings({ detailPreset: e.target.value as BudgetPlanName })
@@ -222,11 +223,11 @@ export default function ZarrSettingsTab({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="zarr-swap-policy" className="text-sm font-medium">
+                <Label htmlFor={`${uid}-zarr-swap-policy`} className="text-sm font-medium">
                   Swap policy
                 </Label>
                 <Select
-                  id="zarr-swap-policy"
+                  id={`${uid}-zarr-swap-policy`}
                   value={settings.swapPolicy}
                   onChange={(e) =>
                     setSettings({ swapPolicy: e.target.value as SwapPolicy })
@@ -245,13 +246,13 @@ export default function ZarrSettingsTab({
               <div className="space-y-1">
                 <div className="flex items-center space-x-2">
                   <Checkbox
-                    id="zarr-disk-cache"
+                    id={`${uid}-zarr-disk-cache`}
                     checked={settings.diskCache}
                     onCheckedChange={(checked) =>
                       onDiskCacheChange(checked === true)
                     }
                   />
-                  <Label htmlFor="zarr-disk-cache" className="text-sm font-medium">
+                  <Label htmlFor={`${uid}-zarr-disk-cache`} className="text-sm font-medium">
                     Disk cache
                   </Label>
                 </div>
