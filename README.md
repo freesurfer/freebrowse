@@ -406,10 +406,11 @@ npm run build
 
 ## Jupyter Integration
 
-FreeBrowse can be used as a NIfTI file viewer inside JupyterLab or Jupyter
-Notebook 7. Clicking a `.nii`, `.nii.gz` or `.nvd` (niivue document) file in the
-file browser opens it in FreeBrowse, either in a document tab inside JupyterLab
-(the default) or in a new browser tab (see [Configuration](#configuration)).
+FreeBrowse can be used as a NIfTI and FreeSurfer MGH file viewer inside
+JupyterLab or Jupyter Notebook 7. Clicking a `.nii`, `.nii.gz`, `.mgh`, `.mgz`
+or `.nvd` (niivue document) file in the file browser opens it in FreeBrowse,
+either in a document tab inside JupyterLab (the default) or in a new browser tab
+(see [Configuration](#configuration)).
 
 ### Setup
 
@@ -435,7 +436,8 @@ jupyter lab       # if using JupyterLab
 jupyter notebook  # if using Notebook 7
 ```
 
-Navigate to a directory containing `.nii`, `.nii.gz` or `.nvd` files, then either:
+Navigate to a directory containing `.nii`, `.nii.gz`, `.mgh`, `.mgz` or `.nvd`
+files, then either:
 - **Double-click** a file to open it in FreeBrowse
 - **Right-click** a file and select **Open in FreeBrowse**
 
@@ -453,7 +455,11 @@ and filenames containing spaces or Unicode are supported. The viewer receives a
 temporary blob URL and the original filename. Downloads are cancelled and blob
 URLs released when a file is renamed or its tab closes (or, for a viewer in its
 own browser tab, when that tab closes). Viewer pages and assets require the same
-authentication as the Jupyter server.
+authentication as the Jupyter server. On JupyterHub, browsers load the viewer's
+module scripts and stylesheets with the session cookie but no XSRF token, so the
+viewer's static directory accepts same-origin `GET`/`HEAD` requests without one;
+login is still required, and cross-site requests and other methods keep the
+usual XSRF check.
 
 ### Configuration
 
@@ -578,7 +584,8 @@ jlpm test
 
 These tests exercise document opening, authenticated file downloads, filename
 handling, rename/disposal races, and real Jupyter HTTP authentication for viewer
-assets at root and JupyterHub base paths.
+assets at root and JupyterHub base paths, including JupyterHub's own cookie and
+XSRF checks.
 
 The FreeBrowse bundle served inside JupyterLab
 (`jupyter/jupyterlab_freebrowse/static/freebrowse/`) is a build output and is
