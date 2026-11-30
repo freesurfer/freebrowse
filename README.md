@@ -23,6 +23,7 @@ Try out the 'serverless' version: [https://freesurfer.github.io/freebrowse/](htt
 - [PET total volume of distribution (VT) overlaid on an MNI template](https://freesurfer.github.io/freebrowse/?nvd=https://raw.githubusercontent.com/pwighton/freebrowse-test-data/main/pet/petsurfer-bids/petsurfer-km.v9.nvd)
 - [4D PET data overlayed on MNI305](https://freesurfer.github.io/freebrowse/?nvd=https://raw.githubusercontent.com/freesurfer/freebrowse/refs/heads/main/data/remote/4d-pet-over-mni305.nvd)
   - This one may take some time to load.  NiiVue has optimizations for 4d data which have yet to be implemented
+- [
 
 ## Architecture
 
@@ -73,12 +74,162 @@ python3 scripts/migrate-nvd.py scene.nvd --cbor     # binary output (needs cbor2
 `scripts/nvd-embed.py` embeds a document into a single-file build (see
 [Build](#build)), and `python3 -m pytest` runs the script's tests.
 
+## OME-Zarr
+
+FreeBrowse opens [OME-Zarr](https://ngff.openmicroscopy.org/) stores (zarr v2
+and v3) over HTTP, in two ways:
+
+| | Default view | Streaming view |
+| --- | --- | --- |
+| Address | `/` | `/zarr` with a backend, `#/zarr` in a serverless build |
+| What is read | One whole pyramid level, into memory | Bricks from several levels, as the view needs them |
+| Resolution | The finest level that fits in 256 MiB per channel | Up to full resolution around the crosshair |
+| Store size | Any, but a large store is shown at a coarse level | Any |
+| Channels | One layer per channel | One channel at a time, chosen in the sidebar |
+| Editing | An ordinary volume: drawing, voxel values, overlays, save | View only |
+
+Use the default view to work with a store the way you would with a NIfTI, and
+the streaming view to look at a store that is too large to load whole.
+
+### Opening a store
+
+**Default view**
+
+- Paste the store's URL into the **Volume or OME-Zarr URL** field in the
+  sidebar. The URL does not need to end in `.zarr`.
+- Or put it in the address: `?zarr=<store URL>` (see
+  [URL parameters](#url-parameters)).
+- With a backend, stores in the data directory are listed in the **Data** tab
+  with a `zarr` badge (see [Serving stores](#serving-stores)).
+
+After a store loads, a dialog says which level was read and whether it is the
+finest, and links to the same store in the streaming view. When two stores on
+the same voxel grid are loaded there is also a link that opens both together.
+The links keep each store's `cmap=` colormap. "Don't show this again" turns the
+dialog off; **Settings → Confirmations** turns it back on.
+
+**Streaming view**
+
+- Open `#/zarr` (or `/zarr`) and paste the store's URL, or put it in the
+  address: `#/zarr?zarr=<store URL>`.
+- **Add** in the sidebar streams a second store on top of the first, for
+  example two stains of one sample.
+- A static host also answers `<base>/zarr/?zarr=<store URL>`, which forwards
+  to the `#/zarr` address.
+
+### URL parameters
+
+| Parameter | View | Meaning |
+| --- | --- | --- |
+| `vol=<url>` | Default | A volume file (NIfTI, MGZ, ...). A URL whose path has a `.zarr` segment is opened as a zarr store. |
+| `zarr=<url>` | Both | A zarr store, whatever its URL looks like. |
+| `cmap=<name>` | Both | The colormap of the `vol=` or `zarr=` written just before it, by niivue's name in any case (`gold`, `hot`, `freesurfer`). For a store with several channels it applies to every channel. An unknown name loads with the default colormap and shows a message. |
+| `filename=<name>` | Default | The name of the volume written just before it. niivue picks a file's reader from the extension, so use it when the URL does not end in one. |
+| `nvd=<url>` | Default | A [NiiVue document](#niivue-documents-nvd). |
+
+`vol=` and `zarr=` may be repeated and mixed. They load in the order written,
+so the first is the base layer. Percent-encode a URL that has a `?` or `&` of
+its own.
+
+```
+# One store, whole level, in Gold
+https://freesurfer.github.io/freebrowse/?zarr=https://dandiarchive.s3.amazonaws.com/zarr/427771c5-9047-4d99-bc48-a26ea3e1e56d/&cmap=gold
+
+# The same store streamed, with a second stain on top in Hot
+https://freesurfer.github.io/freebrowse/#/zarr?zarr=https://dandiarchive.s3.amazonaws.com/zarr/427771c5-9047-4d99-bc48-a26ea3e1e56d/&cmap=gold&zarr=https://dandiarchive.s3.amazonaws.com/zarr/15662576-2df1-4035-a37e-b9f74fd5cb5b/&cmap=hot
+
+# With a backend (dev server)
+http://localhost:5173/zarr?zarr=/data/micr/sample.ome.zarr
+```
+
+In the streaming view the first store is the base and at most one more can be
+streamed on top of it. A store on top with no `cmap=` is shown in red.
+
+### Serving stores
+
+- **Remote stores** are fetched by the browser, file by file, so the server
+  must allow cross-origin requests (`Access-Control-Allow-Origin`). Without it
+  the load fails with "Could not reach the URL (network error, or the server
+  does not allow cross-origin requests)." Public S3 buckets such as DANDI's
+  allow them.
+- **Backend data directory**: a directory named `*.zarr` under the data
+  directory is listed as one entry and served through `/data`. This needs
+  `"*.zarr"` in `IMAGING_EXTENSIONS`, which is in the default; a deployment
+  that sets its own `IMAGING_EXTENSIONS` must add it.
+
+### The streaming view
+
+- **Volume tab**: the store URL field with **Open** and **Add**, the layers
+  with their colormap, opacity and contrast, and **Channel** and **Timepoint**
+  pickers for stores that have several.
+- **Right drag** offers windowing (drag left/right for width, up/down for
+  level) and pan/zoom. The default view's contrast box needs the voxels in
+  memory, so it is not offered here.
+- **Footer**: coordinates are in µm. The value under the crosshair reads "—",
+  because a streamed volume's voxels are on the GPU only.
+- **Deep zoom**: in pan/zoom mode, over a 2D slice, the mouse wheel keeps
+  zooming past niivue's 10x limit, until about 64 full-resolution voxels of
+  the volume's longest axis span the view.
+- A note over the canvas counts the bricks still to arrive.
+
+The **Zarr Settings** tab controls how a stream is fetched and drawn:
+
+| Setting | Meaning |
+| --- | --- |
+| Finest level | The sharpest pyramid level a stream may use. Not remembered between sessions. |
+| GPU memory | How much the streamed bricks may take. The choices depend on the renderer (WebGL2: 512 MB to 1.25 GB; WebGPU: 1.5 to 8 GB). Changing it restarts the view. |
+| Detail preset | **Focus** (finest detail around the crosshair, the default), **Interactive** (fewer bricks, for smoother rotation and zoom) or **Uniform**. |
+| Maximum bricks (advanced) | The ceiling on bricks drawn; each preset has its own (Focus: 240). |
+| Detail falloff (advanced) | How far fine detail reaches from the focus. |
+| Swap policy (advanced) | In the 3D view, whether old bricks are dropped at once or kept until the new ones arrive. |
+| Disk cache (advanced) | Keeps downloaded data in the browser so a store opens faster next time. Off by default; turning it off deletes what was kept. |
+
+The tab also shows the renderer in use and how many bricks are loaded and
+waiting.
+
+How sharp the picture gets is limited mostly by **Maximum bricks**, not by GPU
+memory: niivue covers the visible region at one finest level, and the coarser
+bricks around it count against the same ceiling. On the 16340-voxel-long
+lightsheet stores used for testing, the default 240 bricks reached level 1 at
+deep zoom; raising it to 400 reached level 0 (full resolution) from about 80x.
+
+### WebGPU
+
+FreeBrowse renders with WebGPU when the browser offers it and falls back to
+WebGL2 when it does not. This applies to every view, not only streaming;
+WebGPU lets streamed stores use more GPU memory. **Settings → Rendering → Use
+WebGPU when available** turns it off, shows the renderer in use, and links to
+[how to enable WebGPU in your browser](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)
+when there is none.
+
+### Limits
+
+- **Not in the single-file build**, which is built without OME-Zarr support
+  (see `VITE_NO_ZARR` under [Deployment configurations](#deployment-configurations)).
+- **HTTP only.** A local folder cannot be opened or dropped onto the viewer,
+  and a store cannot be opened from the JupyterLab file browser.
+- **The streaming view is view only**: no drawing, voxel values, saving, AI,
+  surfaces or file loading.
+- **Two streamed stores at most**, a base and one on top, and the one on top
+  must have the base's full-resolution voxel grid. Anything else is refused
+  with a message.
+- **Units and position.** niivue puts a store's voxel sizes, in µm, into a
+  header that reads as mm, and ignores OME `translation`. A zarr volume
+  therefore does not line up with a NIfTI in mm space, and the chunks of one
+  sample are not placed side by side.
+- **Whole-level loading picks the level for you**: the finest that fits in
+  256 MiB per channel. There is no control to choose another.
+- **Saving a scene** leaves volumes read from a zarr store unchecked. Checking
+  one embeds the level that was loaded, not the store.
+- **Channel colours** come from the store's `omero` metadata. A store without
+  it gets niivue's default channel colours (green first), not gray.
+
 ## Embedding FreeBrowse in your own app (npm package)
 
 FreeBrowse is published to npm as `freebrowse`:
 
 ```bash
-npm install freebrowse @niivue/niivue@1.0.0-rc.38
+npm install freebrowse @niivue/niivue@1.0.0-rc.146
 ```
 
 `@niivue/niivue` is a peer dependency: **you** create the NiiVue instance, FreeBrowse renders
@@ -117,12 +268,13 @@ configureFreeBrowse({ backend: null });   // once, before the first render
 | `nv` | created for you | Your NiiVue instance. When given, FreeBrowse seeds its UI from the instance's settings and never pushes its own defaults onto it. |
 | `backend` | `null` | `{ dataUrl, aiUrl }` of a FreeBrowse backend. `null` hides Save-to-server, the Data/NVD tabs and AI. |
 | `persist` | `"freebrowse-user-settings"` | localStorage key for user preferences, or `false` to keep them in memory. |
-| `readUrlParams` | `false` | Honour `?nvd=` / `?vol=` on the host page URL. |
+| `readUrlParams` | `false` | Honour `?nvd=` / `?vol=` / `?zarr=` on the host page URL. |
 | `exposeGlobal` | `false` | Also publish the instance as `window.freebrowse.nv`. |
 | `downloadDisabled` | `false` | Disable the Download button and niivue's save-to-disk methods. |
 | `dragDrop` | `true` | `false` turns off drag-and-drop loading (niivue's canvas drop and the drop zone) and shows the canvas from the start — for hosts that load data themselves. |
 | `sidebar` | `true` | Show the sidebar initially; the header button still toggles it. |
 | `footer` | `true` | Show the footer (coordinate readout) initially. |
+| `mode` | `"default"` | `"zarr"` mounts the OME-Zarr streaming view instead of the default view. |
 
 The handle returned has `nv` and `destroy()`. **One mount at a time**: FreeBrowse's UI state is a
 single store, so a second concurrent mount throws; destroy the first one. Styles are scoped to
@@ -274,6 +426,11 @@ standalone HTML file is available at
 
 Where `<version>` is the [current version of freebrowse](https://github.com/freesurfer/freebrowse/blob/main/frontend/package.json#L4)
 
+The single-file build does not include OME-Zarr support, which would more than
+double its size (see `VITE_NO_ZARR` under
+[Deployment configurations](#deployment-configurations)). To view zarr stores,
+use one of the other builds.
+
 The singlefile build is particularily useful with the python scripts in the
 [`scripts`](https://github.com/freesurfer/freebrowse/tree/main/scripts) directory
 to embed a niivue document and related imaging data directly into a the single
@@ -329,6 +486,7 @@ variables. These are read-only at runtime.
 | `VITE_DISABLE_DOWNLOAD` | `true` / unset | Disables the **Download** button and no-ops niivue's save-to-disk methods (`saveMesh`, `saveBitmap`, `saveDocument`, and `saveVolume` / `saveDrawing` whenever they are given a filename). In-memory exports (`saveVolume({filename: ""})`, `serializeDocument()`) keep working, so backend **Save**, AI sessions, save-drawing and edit-volume are unaffected. For deploying into secure environments where local data export should be turned off. |
 | `VITE_SERVERLESS` | `true` / unset | Builds for the `file://` protocol with no backend (set automatically by `build:serverless`). Also disables the backend **Save** button. |
 | `VITE_BASE_PATH` | e.g. `/freebrowse/` | Base URL path for routing/assets. |
+| `VITE_NO_ZARR` | `true` / unset | Builds without OME-Zarr support: no zarr streaming view (`/zarr`) and no loading of zarr stores in the default view. The zarr library and its codecs (about 3 MB) are left out of the build. Asking such a build for a store shows "OME-Zarr support is not included in this build." Always on for `build:singlefile`, where it is set in `vite.config.singlefile.ts` and cannot be turned off from the environment; unset for every other target. |
 
 How a file opens from the Jupyter file browser (document tab or browser tab, who
 downloads it) is not a build variable: it is runtime Jupyter server

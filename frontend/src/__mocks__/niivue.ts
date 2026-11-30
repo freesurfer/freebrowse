@@ -92,6 +92,22 @@ export class NiiVue extends EventTarget {
 
   private _props: Record<string, unknown> = {};
 
+  /** Construction options niivue keeps and re-reads when a view starts. */
+  opts: { backend?: string; maxChunkResidencyBytes?: number } = {};
+  backend: string | undefined = undefined;
+
+  /** Restart the view, on another backend when asked. Emits viewAttached. */
+  async reinitializeView(options: { backend?: string } = {}): Promise<boolean> {
+    this.backend = options.backend ?? this.backend ?? "webgl2";
+    this.opts.backend = this.backend;
+    this.emit("viewAttached", { canvas: this.canvas, backend: this.backend });
+    return true;
+  }
+
+  chunkStreamStats(): null {
+    return null;
+  }
+
   constructor(opts?: Record<string, unknown>) {
     super();
     void opts;
@@ -182,11 +198,16 @@ export class NiiVue extends EventTarget {
   drawScene(): void {}
 
   // --- volumes ---
-  async addVolume(opts: { url?: string; name?: string }): Promise<void> {
+  async addVolume(opts: {
+    url?: string;
+    name?: string;
+    colormap?: string;
+  }): Promise<void> {
     const volume: MockVolume = {
       id: `vol-${this.volumes.length}`,
       url: opts.url,
       name: opts.name ?? opts.url,
+      ...(opts.colormap ? { colormap: opts.colormap } : {}),
     };
     this.volumes.push(volume);
     this.emit("volumeLoaded", { volume });
@@ -197,10 +218,11 @@ export class NiiVue extends EventTarget {
   }
 
   removeVolume(index: number): void {
-    // Emit BEFORE removal, matching real niivue-mono (item present at emit time).
+    // Emit AFTER removal, as niivue does since 1.0.0-rc.4x: every event fires
+    // once the model has changed, and `detail` carries the removed item.
     const volume = this.volumes[index];
-    this.emit("volumeRemoved", { volume, index });
     this.volumes.splice(index, 1);
+    this.emit("volumeRemoved", { volume, index });
   }
 
   async setVolume(
@@ -223,17 +245,6 @@ export class NiiVue extends EventTarget {
   async saveVolume(_options?: Record<string, unknown>): Promise<Uint8Array> {
     // Returns raw NIfTI-ish bytes (filename '' path). Enough for command tests.
     return new Uint8Array([1, 2, 3, 4]);
-  }
-
-  async setColormapLabel(index: number, cmap: unknown): Promise<void> {
-    const volume = this.volumes[index];
-    if (!volume) return;
-    volume.colormapLabel = cmap;
-    this.emit("volumeUpdated", {
-      volumeIndex: index,
-      volume,
-      changes: { colormapLabel: cmap },
-    });
   }
 
   private emitOrder(): void {
@@ -265,11 +276,19 @@ export class NiiVue extends EventTarget {
     this.emit("meshLoaded", { mesh });
   }
 
+  async removeAllVolumes(): Promise<void> {
+    while (this.volumes.length > 0) this.removeVolume(this.volumes.length - 1);
+  }
+
+  async removeAllMeshes(): Promise<void> {
+    while (this.meshes.length > 0) this.removeMesh(this.meshes.length - 1);
+  }
+
   removeMesh(index: number): void {
-    // Emit BEFORE removal, matching real niivue-mono.
+    // Emit AFTER removal, as niivue does (see removeVolume).
     const mesh = this.meshes[index];
-    this.emit("meshRemoved", { mesh, index });
     this.meshes.splice(index, 1);
+    this.emit("meshRemoved", { mesh, index });
   }
 
   async setMesh(
@@ -386,14 +405,21 @@ export class NiiVue extends EventTarget {
   }
 
   get colormaps(): string[] {
-    return ["gray", "hot", "cool", "winter"];
+    return ["Gray", "Hot", "Cool", "Winter", "Red", "Freesurfer"];
   }
   get meshShaders(): string[] {
     return ["phong", "matcap", "outline"];
   }
 
   get drawingColormaps(): string[] {
-    return ["_draw", "_itksnap", "_slicer3d"];
+    return [
+      "Draw",
+      "Freesurfer",
+      "Itksnap",
+      "Random",
+      "Roi_i256",
+      "Slicer3d",
+    ];
   }
 
   // --- extension context (nv-ext-drawing / magic wand) ---

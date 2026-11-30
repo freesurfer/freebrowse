@@ -2,8 +2,15 @@ import { useCallback, useEffect, useRef } from "react";
 import { useFreeBrowseStore } from "@/store";
 import type { NiiVue } from "@niivue/niivue";
 import type { FileItem } from "@/components/file-list";
-import { applyLabelColormapsAfterLoad } from "@/hooks/use-volumes";
+import { useCapabilities } from "@/lib/capabilities";
 import { deploymentConfig, getFreeBrowseConfig } from "@/lib/deployment-config";
+import { describeLoadError } from "@/lib/load-errors";
+import {
+  isZarrUrl,
+  loadZarrLevel,
+  probeZarr,
+  ZARR_SUPPORTED,
+} from "@/lib/zarr";
 
 const LEGACY_NVD_MESSAGE =
   "This .nvd predates the niivue document schema (it has `imageOptionsArray` " +
@@ -73,6 +80,9 @@ export function useFileLoading(
     (s) => s.setCurrentSurfaceIndex,
   );
   const setActiveTab = useFreeBrowseStore((s) => s.setActiveTab);
+  const addZarrVolumes = useFreeBrowseStore((s) => s.addZarrVolumes);
+  const addZarrLoadNotice = useFreeBrowseStore((s) => s.addZarrLoadNotice);
+  const setUrlLoadStatus = useFreeBrowseStore((s) => s.setUrlLoadStatus);
 
   const serverlessMode = deploymentConfig.serverless;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -115,8 +125,6 @@ export function useFileLoading(
       // to its built-in default, silently changing e.g. crosshair colour or view
       // mode on every load. A document should only change what it sets.
       await nv.loadDocument(file, { fill: "current" });
-      // Migrated legacy documents name label palettes by `colormap` only.
-      await applyLabelColormapsAfterLoad(nv);
 
       // Select a first volume / surface so the details tabs have a target. The
       // lists themselves follow via events.
@@ -206,11 +214,13 @@ export function useFileLoading(
     ],
   );
 
+  // Resolves to null on success, else the error shown to the user.
   const handleImagingFileSelect = useCallback(
-    async (file: FileItem) => {
-      if (!nvRef.current) return;
+    async (file: FileItem): Promise<string | null> => {
+      if (!nvRef.current) return null;
       const nv = nvRef.current;
 
+      setUrlLoadStatus({ state: "loading", url: file.url });
       try {
         if (showUploader) {
           setShowUploader(false);
@@ -229,22 +239,62 @@ export function useFileLoading(
           throw new Error("Canvas failed to initialize after 2 seconds");
         }
 
-        const basename = file.filename.split("/").pop() || file.filename;
-        // niivue picks the reader from the extension of `url`, not from
-        // `name`, and a blob: URL has none, so anything but NIfTI (the
-        // fallback reader) fails to parse. Hand it a named File instead.
-        let url: string | File = file.url;
-        if (file.url.startsWith("blob:")) {
-          const response = await fetch(file.url);
-          url = new File([await response.blob()], basename);
-        }
-        const volume = {
-          url,
-          name: basename,
-        };
+        // A requested colormap, as niivue names it ("freesurfer" ->
+        // "Freesurfer"). An unknown name loads with the default and is
+        // reported, rather than failing the load.
+        const colormap = file.colormap
+          ? nv.colormaps.find(
+              (c) => c.toLowerCase() === file.colormap?.toLowerCase(),
+            )
+          : undefined;
 
-        console.log("Adding imaging file to scene:", volume);
-        await nv.addVolume(volume);
+        const basename = file.filename.split("/").pop() || file.filename;
+        if (file.zarr || isZarrUrl(file.url)) {
+          // One whole pyramid level, read into memory: from here on it is an
+          // ordinary volume. niivue picks readers by file extension and would
+          // hand a store's directory URL to the NIfTI reader.
+          console.log("Adding zarr store to scene:", file.url);
+          const loaded = await loadZarrLevel(nv, file.url, {
+            zarrVersion: file.zarrVersion,
+            colormap,
+          });
+          const { description, level } = loaded;
+          const origin = {
+            url: description.url,
+            level,
+            levelCount: description.levels.length,
+            spacingUm: description.levels[level].spacingUm,
+          };
+          addZarrVolumes(loaded.volumeIds, origin);
+          // Tell the user which level they are looking at, and where the
+          // streaming view is (pointless from inside it).
+          if (useFreeBrowseStore.getState().appMode === "default") {
+            addZarrLoadNotice({
+              ...origin,
+              name: description.name || basename,
+              dims: description.levels[level].dims,
+              finestDims: description.levels[0].dims,
+              ...(colormap ? { colormap } : {}),
+            });
+          }
+        } else {
+          // niivue picks the reader from the extension of `url`, not from
+          // `name`, and a blob: URL has none, so anything but NIfTI (the
+          // fallback reader) fails to parse. Hand it a named File instead.
+          let url: string | File = file.url;
+          if (file.url.startsWith("blob:")) {
+            const response = await fetch(file.url);
+            url = new File([await response.blob()], basename);
+          }
+          const volume = {
+            url,
+            name: basename,
+            ...(colormap ? { colormap } : {}),
+          };
+
+          console.log("Adding imaging file to scene:", volume);
+          await nv.addVolume(volume);
+        }
 
         applyViewerOptions();
         incrementVolumeVersion();
@@ -254,8 +304,20 @@ export function useFileLoading(
         }
 
         console.log("Imaging file loaded successfully");
+        if (file.colormap && !colormap) {
+          const message = `Unknown colormap "${file.colormap}"; loaded with the default.`;
+          setUrlLoadStatus({ state: "error", url: file.url, message });
+          return message;
+        }
+        setUrlLoadStatus({ state: "idle" });
+        return null;
       } catch (error) {
         console.error("Error loading imaging file:", error);
+        const message = describeLoadError(error);
+        setUrlLoadStatus({ state: "error", url: file.url, message });
+        // Nothing to look at: bring the drop zone back.
+        if (nv.volumes.length === 0) setShowUploader(true);
+        return message;
       }
     },
     [
@@ -265,7 +327,35 @@ export function useFileLoading(
       incrementVolumeVersion,
       setShowUploader,
       setCurrentImageIndex,
+      addZarrVolumes,
+      addZarrLoadNotice,
+      setUrlLoadStatus,
     ],
+  );
+
+  // Load a volume from a URL the user typed. A zarr store is recognised by
+  // its path, else by asking the server (stores served by id, like DANDI's,
+  // have no `.zarr` in their URL); anything else goes to niivue's readers.
+  const handleUrlLoad = useCallback(
+    async (rawUrl: string) => {
+      const url = rawUrl.trim();
+      if (!url) return;
+      const filename =
+        url.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop() || url;
+      if (isZarrUrl(url)) {
+        await handleImagingFileSelect({ filename, url, zarr: true });
+        return;
+      }
+      setUrlLoadStatus({ state: "loading", url });
+      // A build without zarr support has no use for the answer.
+      const zarrVersion = ZARR_SUPPORTED ? await probeZarr(url) : null;
+      await handleImagingFileSelect(
+        zarrVersion
+          ? { filename, url, zarr: true, zarrVersion }
+          : { filename, url },
+      );
+    },
+    [handleImagingFileSelect, setUrlLoadStatus],
   );
 
   const handleNvdFileSelect = useCallback(
@@ -398,15 +488,17 @@ export function useFileLoading(
   // niivue's own canvas drag-and-drop: only while the drop zone is up and
   // nothing is loaded, and never when the host switched drag-and-drop off.
   const dragDropEnabled = useFreeBrowseStore((s) => s.dragDropEnabled);
+  const fileUpload = useCapabilities().fileUpload;
   useEffect(() => {
     void volumeVersion;
     if (nvRef.current) {
       nvRef.current.isDragDropEnabled =
+        fileUpload &&
         dragDropEnabled &&
         showUploader &&
         (nvRef.current.volumes?.length ?? 0) === 0;
     }
-  }, [nvRef, volumeVersion, showUploader, dragDropEnabled]);
+  }, [nvRef, volumeVersion, showUploader, dragDropEnabled, fileUpload]);
 
   // If in serverless mode, switch to sceneDetails tab by default
   useEffect(() => {
@@ -419,6 +511,8 @@ export function useFileLoading(
   // keeps its own query string, see config.readUrlParams).
   useEffect(() => {
     if (!getFreeBrowseConfig().readUrlParams) return;
+    // The zarr view reads its own parameter (use-zarr-stream).
+    if (useFreeBrowseStore.getState().appMode !== "default") return;
     const urlParams = new URLSearchParams(window.location.search);
     const nvdParam = urlParams.get("nvd");
 
@@ -432,18 +526,58 @@ export function useFileLoading(
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load volume from URL parameter on initial load (app only, as above).
+  // Load volumes from URL parameters on initial load (app only, as above).
+  // `?vol=` takes a volume file, or a zarr store whose URL has a `.zarr`
+  // segment; `?zarr=` takes a store whose URL has none (DANDI's). Either may
+  // be repeated and mixed: they load one after another in the order written,
+  // so the first is the base layer. `cmap=` (a colormap) and `filename=`
+  // apply to the volume written just before them.
   useEffect(() => {
     if (!getFreeBrowseConfig().readUrlParams) return;
+    // The zarr view reads its own parameter (use-zarr-stream).
+    if (useFreeBrowseStore.getState().appMode !== "default") return;
     const urlParams = new URLSearchParams(window.location.search);
-    const volParam = urlParams.get("vol");
-
-    if (volParam) {
-      console.log("Loading volume from URL parameter:", volParam);
-      const filename = urlParams.get("filename") || volParam.split("/").pop() || volParam;
-      const fileItem: FileItem = { filename, url: volParam };
-      handleImagingFileSelect(fileItem);
+    const items: FileItem[] = [];
+    // A `filename=` / `cmap=` written before any volume goes to the first.
+    const leading: Partial<FileItem> = {};
+    for (const [key, value] of urlParams) {
+      if (!value) continue;
+      if (key === "vol" || key === "zarr") {
+        const filename =
+          key === "zarr" ? value : value.split("/").pop() || value;
+        items.push(
+          key === "zarr"
+            ? { filename, url: value, zarr: true }
+            : { filename, url: value },
+        );
+      } else if (key === "filename" || key === "cmap") {
+        const target = items.at(-1) ?? leading;
+        if (key === "filename") target.filename = value;
+        else target.colormap = value;
+      }
     }
+    if (items.length > 0) Object.assign(items[0], leading);
+    if (items.length === 0) return;
+
+    void (async () => {
+      const failed: { url: string; message: string }[] = [];
+      for (const item of items) {
+        console.log("Loading volume from URL parameter:", item.url);
+        const error = await handleImagingFileSelect(item);
+        if (error) failed.push({ url: item.url, message: error });
+      }
+      // A later success cleared the status; report every failure together.
+      if (failed.length > 0 && items.length > 1) {
+        setUrlLoadStatus({
+          state: "error",
+          url: failed.map((f) => f.url).join(", "),
+          message:
+            failed.length === 1
+              ? failed[0].message
+              : `${failed.length} of ${items.length} could not be loaded. First error: ${failed[0].message}`,
+        });
+      }
+    })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load embedded NVD data (for self-contained HTML files)
@@ -495,6 +629,7 @@ export function useFileLoading(
     loadNvdData,
     handleFileUpload,
     handleImagingFileSelect,
+    handleUrlLoad,
     handleNvdFileSelect,
     handleFileChange,
     handleAddMoreFiles,

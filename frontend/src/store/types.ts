@@ -50,6 +50,11 @@ export type LocationData = {
     name: string;
     voxel: [number, number, number];
     value: number;
+    /**
+     * The volume is streamed: its voxels are not in memory, so niivue has no
+     * value to report (it gives 0).
+     */
+    streamed?: boolean;
   }>;
 };
 
@@ -57,6 +62,8 @@ export type SaveVolumeState = {
   enabled: boolean;
   isExternal: boolean;
   url: string;
+  /** Set for a volume read from a zarr store: the pyramid level in memory. */
+  zarrLevel?: number;
 };
 
 /**

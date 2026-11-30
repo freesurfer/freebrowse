@@ -20,6 +20,13 @@ export interface FreeBrowseBackend {
   aiUrl: string;
 }
 
+/** A store for the zarr streaming view to open, as a link asks for it. */
+export interface ZarrViewStore {
+  url: string;
+  /** The colormap to give it there (`cmap=`). Default: the view's own. */
+  colormap?: string;
+}
+
 export interface FreeBrowseConfig {
   /**
    * Backend endpoints, or `null` for a backend-less ("serverless") viewer: no
@@ -38,6 +45,13 @@ export interface FreeBrowseConfig {
   readUrlParams: boolean;
   /** Publish the instance as `window.freebrowse.nv` (app: yes; library: no). */
   exposeGlobal: boolean;
+  /**
+   * The address of the zarr streaming view opened on one or more stores (the
+   * first is the base), or `null` when there is none to link to. The app sets
+   * it from its routes (`main.tsx`); a library host mounts the view itself
+   * (`mode: "zarr"`), so it has none.
+   */
+  zarrViewUrl: ((stores: ZarrViewStore[]) => string) | null;
 }
 
 export const DEFAULT_BACKEND: FreeBrowseBackend = { dataUrl: "/data", aiUrl: "/ai" };
@@ -50,6 +64,7 @@ function defaultsFromEnv(): FreeBrowseConfig {
     persist: DEFAULT_PERSIST_KEY,
     readUrlParams: true,
     exposeGlobal: true,
+    zarrViewUrl: null,
   };
 }
 
