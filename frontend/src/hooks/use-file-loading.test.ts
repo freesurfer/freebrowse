@@ -297,13 +297,30 @@ describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
 
   test("filename= names plain volumes by position", async () => {
     const nv = mountWith(
-      "?vol=blob:1&filename=first.nii.gz&vol=blob:2&filename=second.nii.gz",
+      "?vol=https://host/1&filename=first.nii.gz&vol=https://host/2&filename=second.nii.gz",
     );
     await waitFor(() => expect(nv.volumes).toHaveLength(2));
     expect(nv.volumes.map((v) => v.name)).toEqual([
       "first.nii.gz",
       "second.nii.gz",
     ]);
+  });
+
+  test("a blob: url is handed to niivue as a File named by filename=", async () => {
+    // niivue picks the reader from the extension, and a blob: url has none.
+    const fetchMock = vi.fn(async () => new Response(new Blob(["mgz"])));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const nv = mountWith("?vol=blob:1&filename=dir/scan.mgz");
+      await waitFor(() => expect(nv.volumes).toHaveLength(1));
+      expect(fetchMock).toHaveBeenCalledWith("blob:1");
+      const url = nv.volumes[0].url as unknown;
+      expect(url).toBeInstanceOf(File);
+      expect((url as File).name).toBe("scan.mgz");
+      expect(nv.volumes[0].name).toBe("scan.mgz");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("cmap= sets the colormap of the volume written before it", async () => {
@@ -344,7 +361,7 @@ describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
   });
 
   test("filename= before its vol= still names the first volume", async () => {
-    const nv = mountWith("?filename=scan.nii.gz&vol=blob:1");
+    const nv = mountWith("?filename=scan.nii.gz&vol=https://host/1");
     await waitFor(() => expect(nv.volumes).toHaveLength(1));
     expect(nv.volumes[0].name).toBe("scan.nii.gz");
   });
