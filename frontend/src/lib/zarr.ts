@@ -91,6 +91,20 @@ export function resolveZarrUrl(url: string): string {
   return resolved.href;
 }
 
+/**
+ * The app's address for the zarr streaming view opened on `storeUrl`: the hash
+ * route of a serverless build (relative, so it holds from `file://` too), or
+ * the path route under `basename` when a backend serves the app.
+ */
+export function zarrViewAddress(
+  storeUrl: string,
+  routing: { serverless: boolean; basename: string },
+): string {
+  const query = `?zarr=${encodeURIComponent(storeUrl)}`;
+  if (routing.serverless) return `#/zarr${query}`;
+  return `${routing.basename.replace(/\/+$/, "")}/zarr${query}`;
+}
+
 /** The store URL's path, or "" when it does not parse. */
 function pathOf(url: string): string {
   try {

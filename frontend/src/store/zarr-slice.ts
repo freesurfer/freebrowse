@@ -14,6 +14,17 @@ export interface ZarrVolumeOrigin {
   spacingUm: [number, number, number];
 }
 
+/**
+ * What the default view tells the user after reading a store into memory:
+ * which level it got, and where to see the rest.
+ */
+export interface ZarrLoadNotice extends ZarrVolumeOrigin {
+  /** The store's name, or the name it was asked for by. */
+  name: string;
+  /** Voxel grid of the level that was read, display order. */
+  dims: [number, number, number];
+}
+
 /** Progress of a load started from a URL (a zarr store or a remote file). */
 export type UrlLoadStatus =
   | { state: "idle" }
@@ -50,11 +61,19 @@ export interface ZarrSlice {
    */
   zarrVolumes: Record<string, ZarrVolumeOrigin>;
   urlLoadStatus: UrlLoadStatus;
+  /** Stores read into memory that the user has not been told about yet. */
+  zarrLoadNotices: ZarrLoadNotice[];
+  /** Preference: do not show the notice. Persisted. */
+  skipZarrLoadNotice: boolean;
   addZarrVolumes: (ids: string[], origin: ZarrVolumeOrigin) => void;
   setUrlLoadStatus: (status: UrlLoadStatus) => void;
   setAppMode: (mode: FreeBrowseMode) => void;
   setZarrStreams: (streams: ZarrStream[]) => void;
   setZarrProgress: (progress: ZarrProgress | null) => void;
+  /** Queue a notice (one per store; nothing when the user turned them off). */
+  addZarrLoadNotice: (notice: ZarrLoadNotice) => void;
+  clearZarrLoadNotices: () => void;
+  setSkipZarrLoadNotice: (skip: boolean) => void;
 }
 
 export const createZarrSlice: StateCreator<ZarrSlice> = (set) => ({
@@ -63,6 +82,8 @@ export const createZarrSlice: StateCreator<ZarrSlice> = (set) => ({
   zarrProgress: null,
   zarrVolumes: {},
   urlLoadStatus: { state: "idle" },
+  zarrLoadNotices: [],
+  skipZarrLoadNotice: false,
   addZarrVolumes: (ids, origin) =>
     set((state) => ({
       zarrVolumes: {
@@ -74,4 +95,17 @@ export const createZarrSlice: StateCreator<ZarrSlice> = (set) => ({
   setAppMode: (appMode) => set({ appMode }),
   setZarrStreams: (zarrStreams) => set({ zarrStreams }),
   setZarrProgress: (zarrProgress) => set({ zarrProgress }),
+  addZarrLoadNotice: (notice) =>
+    set((state) =>
+      state.skipZarrLoadNotice
+        ? state
+        : {
+            zarrLoadNotices: [
+              ...state.zarrLoadNotices.filter((n) => n.url !== notice.url),
+              notice,
+            ],
+          },
+    ),
+  clearZarrLoadNotices: () => set({ zarrLoadNotices: [] }),
+  setSkipZarrLoadNotice: (skipZarrLoadNotice) => set({ skipZarrLoadNotice }),
 });

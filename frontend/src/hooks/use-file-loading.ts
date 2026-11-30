@@ -81,6 +81,7 @@ export function useFileLoading(
   );
   const setActiveTab = useFreeBrowseStore((s) => s.setActiveTab);
   const addZarrVolumes = useFreeBrowseStore((s) => s.addZarrVolumes);
+  const addZarrLoadNotice = useFreeBrowseStore((s) => s.addZarrLoadNotice);
   const setUrlLoadStatus = useFreeBrowseStore((s) => s.setUrlLoadStatus);
 
   const serverlessMode = deploymentConfig.serverless;
@@ -247,6 +248,7 @@ export function useFileLoading(
             )
           : undefined;
 
+        const basename = file.filename.split("/").pop() || file.filename;
         if (file.zarr || isZarrUrl(file.url)) {
           // One whole pyramid level, read into memory: from here on it is an
           // ordinary volume. niivue picks readers by file extension and would
@@ -257,14 +259,23 @@ export function useFileLoading(
             colormap,
           });
           const { description, level } = loaded;
-          addZarrVolumes(loaded.volumeIds, {
+          const origin = {
             url: description.url,
             level,
             levelCount: description.levels.length,
             spacingUm: description.levels[level].spacingUm,
-          });
+          };
+          addZarrVolumes(loaded.volumeIds, origin);
+          // Tell the user which level they are looking at, and where the
+          // streaming view is (pointless from inside it).
+          if (useFreeBrowseStore.getState().appMode === "default") {
+            addZarrLoadNotice({
+              ...origin,
+              name: description.name || basename,
+              dims: description.levels[level].dims,
+            });
+          }
         } else {
-          const basename = file.filename.split("/").pop() || file.filename;
           // niivue picks the reader from the extension of `url`, not from
           // `name`, and a blob: URL has none, so anything but NIfTI (the
           // fallback reader) fails to parse. Hand it a named File instead.
@@ -315,6 +326,7 @@ export function useFileLoading(
       setShowUploader,
       setCurrentImageIndex,
       addZarrVolumes,
+      addZarrLoadNotice,
       setUrlLoadStatus,
     ],
   );

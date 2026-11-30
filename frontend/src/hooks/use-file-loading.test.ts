@@ -60,9 +60,10 @@ describe("useFileLoading — loadNvdData", () => {
 describe("useFileLoading — zarr stores", () => {
   const description = {
     url: "https://host/a.zarr",
+    name: null,
     levels: [
-      { level: 0, spacingUm: [1, 1, 2] },
-      { level: 1, spacingUm: [2, 2, 4] },
+      { level: 0, dims: [64, 64, 32], spacingUm: [1, 1, 2] },
+      { level: 1, dims: [32, 32, 16], spacingUm: [2, 2, 4] },
     ],
   };
 
@@ -78,7 +79,10 @@ describe("useFileLoading — zarr stores", () => {
 
   beforeEach(() => {
     useFreeBrowseStore.setState({
+      appMode: "default",
       zarrVolumes: {},
+      zarrLoadNotices: [],
+      skipZarrLoadNotice: false,
       urlLoadStatus: { state: "idle" },
       showUploader: true,
       currentImageIndex: null,
@@ -115,6 +119,50 @@ describe("useFileLoading — zarr stores", () => {
     expect(state.urlLoadStatus).toEqual({ state: "idle" });
     expect(state.showUploader).toBe(false);
     expect(state.currentImageIndex).toBe(0);
+  });
+
+  test("a loaded store raises a notice naming the level read", async () => {
+    const { result } = setup();
+    await act(() =>
+      result.current.handleImagingFileSelect({
+        filename: "dir/a.zarr",
+        url: "https://host/a.zarr",
+      }),
+    );
+    expect(useFreeBrowseStore.getState().zarrLoadNotices).toEqual([
+      {
+        url: "https://host/a.zarr",
+        name: "a.zarr",
+        level: 1,
+        levelCount: 2,
+        dims: [32, 32, 16],
+        spacingUm: [2, 2, 4],
+      },
+    ]);
+  });
+
+  test("no notice once the user has turned it off, or in the zarr view", async () => {
+    useFreeBrowseStore.setState({ skipZarrLoadNotice: true });
+    const { result } = setup();
+    const file = { filename: "a.zarr", url: "https://host/a.zarr" };
+    await act(() => result.current.handleImagingFileSelect(file));
+    expect(useFreeBrowseStore.getState().zarrLoadNotices).toEqual([]);
+
+    useFreeBrowseStore.setState({ skipZarrLoadNotice: false, appMode: "zarr" });
+    await act(() => result.current.handleImagingFileSelect(file));
+    expect(useFreeBrowseStore.getState().zarrLoadNotices).toEqual([]);
+  });
+
+  test("a failed load raises no notice", async () => {
+    zarr.loadZarrLevel.mockRejectedValue(new Error("unsupported dtype int64"));
+    const { result } = setup();
+    await act(() =>
+      result.current.handleImagingFileSelect({
+        filename: "a.zarr",
+        url: "https://host/a.zarr",
+      }),
+    );
+    expect(useFreeBrowseStore.getState().zarrLoadNotices).toEqual([]);
   });
 
   test("a plain volume url still goes to addVolume", async () => {
@@ -242,7 +290,8 @@ describe("useFileLoading — zarr stores", () => {
 describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
   const description = {
     url: "https://host/store",
-    levels: [{ level: 0, spacingUm: [1, 1, 1] }],
+    name: "store",
+    levels: [{ level: 0, dims: [8, 8, 8], spacingUm: [1, 1, 1] }],
   };
 
   /** Mount the hook with `search` as the page's query string. */
@@ -256,7 +305,10 @@ describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
 
   beforeEach(() => {
     useFreeBrowseStore.setState({
+      appMode: "default",
       zarrVolumes: {},
+      zarrLoadNotices: [],
+      skipZarrLoadNotice: false,
       urlLoadStatus: { state: "idle" },
       showUploader: true,
       currentImageIndex: null,

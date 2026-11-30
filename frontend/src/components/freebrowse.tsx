@@ -34,6 +34,7 @@ import SettingsDialog from "./dialogs/settings-dialog";
 import ImagingUploadConfirmationDialog from "./dialogs/imaging-upload-confirmation-dialog";
 import SessionDeleteConfirmationDialog from "./dialogs/session-delete-confirmation-dialog";
 import DiskCacheConfirmationDialog from "./dialogs/disk-cache-confirmation-dialog";
+import ZarrLoadedDialog from "./dialogs/zarr-loaded-dialog";
 
 export interface FreeBrowseProps {
   /**
@@ -97,6 +98,7 @@ async function resetScene(nv: NiiVue): Promise<void> {
     zarrVolumes: {},
     zarrStreams: [],
     zarrProgress: null,
+    zarrLoadNotices: [],
     urlLoadStatus: { state: "idle" },
     activeTab: "sceneDetails",
     drawingOptions: { ...state.drawingOptions, enabled: false, mode: "none" },
@@ -411,6 +413,7 @@ function FreeBrowseView({
             onConfirm={() => resolveDiskCacheConfirmation(true)}
             onCancel={() => resolveDiskCacheConfirmation(false)}
           />
+          <ZarrLoadedDialog />
         </>
       }
       hiddenInputs={

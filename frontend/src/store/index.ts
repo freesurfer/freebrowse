@@ -99,6 +99,7 @@ export const useFreeBrowseStore = create<FreeBrowseStore>()(
         useWebGpu: state.useWebGpu,
         zarrSettings: state.zarrSettings,
         skipDiskCacheConfirmation: state.skipDiskCacheConfirmation,
+        skipZarrLoadNotice: state.skipZarrLoadNotice,
       }),
       // Settings saved by an older build may lack keys added since: fill them
       // from the defaults rather than leave them undefined.

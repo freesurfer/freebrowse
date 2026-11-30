@@ -23,6 +23,26 @@ describe("store persistence follows the runtime config", () => {
     expect(JSON.parse(raw!).state.darkMode).toBe(true);
   });
 
+  test("the zarr load notice preference is kept, the notices are not", () => {
+    useFreeBrowseStore.setState({
+      skipZarrLoadNotice: true,
+      zarrLoadNotices: [
+        {
+          url: "https://host/a.zarr",
+          name: "a.zarr",
+          level: 0,
+          levelCount: 1,
+          dims: [8, 8, 8],
+          spacingUm: [1, 1, 1],
+        },
+      ],
+    });
+    const saved = JSON.parse(localStorage.getItem("freebrowse-user-settings")!).state;
+    expect(saved.skipZarrLoadNotice).toBe(true);
+    expect(saved.zarrLoadNotices).toBeUndefined();
+    useFreeBrowseStore.setState({ skipZarrLoadNotice: false, zarrLoadNotices: [] });
+  });
+
   test("a configured key is used instead", () => {
     configureFreeBrowse({ persist: "host-app:freebrowse" });
     useFreeBrowseStore.setState({ sidebarOpen: false });

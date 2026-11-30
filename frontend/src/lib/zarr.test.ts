@@ -8,6 +8,7 @@ import {
   probeZarr,
   streamZarr,
   resolveZarrUrl,
+  zarrViewAddress,
 } from "./zarr";
 
 const MiB = 1024 * 1024;
@@ -89,6 +90,26 @@ describe("resolveZarrUrl", () => {
   test("keeps the query, drops the fragment", () => {
     expect(resolveZarrUrl("https://host/a.zarr/?t=1#frag")).toBe(
       "https://host/a.zarr?t=1",
+    );
+  });
+});
+
+describe("zarrViewAddress", () => {
+  const store = "https://host/zarr/1234?a=1&b=2";
+  const query = "?zarr=https%3A%2F%2Fhost%2Fzarr%2F1234%3Fa%3D1%26b%3D2";
+
+  test("a serverless build routes by hash, relative to the page", () => {
+    expect(zarrViewAddress(store, { serverless: true, basename: "/freebrowse/" })).toBe(
+      `#/zarr${query}`,
+    );
+  });
+
+  test("with a backend the route is a path under the base", () => {
+    expect(zarrViewAddress(store, { serverless: false, basename: "/" })).toBe(
+      `/zarr${query}`,
+    );
+    expect(zarrViewAddress(store, { serverless: false, basename: "/fb/" })).toBe(
+      `/fb/zarr${query}`,
     );
   });
 });

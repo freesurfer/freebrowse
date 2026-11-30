@@ -5,9 +5,9 @@ import { BrowserRouter, HashRouter, Routes, Route } from 'react-router-dom'
 import './index.css'
 import FreeBrowse from './components/freebrowse.tsx';
 import QaViewer from './components/qa-viewer.tsx';
-import { deploymentConfig } from './lib/deployment-config';
+import { configureFreeBrowse, deploymentConfig } from './lib/deployment-config';
 import { applyExportLockdown } from './lib/disable-export';
-import { ZARR_SUPPORTED } from './lib/zarr';
+import { ZARR_SUPPORTED, zarrViewAddress } from './lib/zarr';
 import {
   createFreeBrowseInstance,
   QA_VIEWER_NIIVUE_OPTIONS,
@@ -53,6 +53,14 @@ if (!ZARR_SUPPORTED) {
 } else if (window.location.hash.startsWith('#/zarr')) {
   const query = hashQuery(window.location.hash) || window.location.search;
   window.history.replaceState(null, '', basename.replace(/\/$/, '') + '/zarr' + query);
+}
+
+// The default view links a loaded zarr store to the streaming view's route.
+if (ZARR_SUPPORTED) {
+  configureFreeBrowse({
+    zarrViewUrl: (storeUrl) =>
+      zarrViewAddress(storeUrl, { serverless: isServerless, basename }),
+  });
 }
 
 // The app owns its NiiVue instances (a library host would pass its own).

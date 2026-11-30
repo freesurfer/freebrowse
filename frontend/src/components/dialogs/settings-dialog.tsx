@@ -42,6 +42,10 @@ export default function SettingsDialog({
   // Asked for WebGPU, the browser offers it, and the view still came up on
   // WebGL2: it could not get a graphics adapter.
   const webGpuFailed = useWebGpu && hasWebGpu && activeBackend === "webgl2";
+  const skipZarrLoadNotice = useFreeBrowseStore((s) => s.skipZarrLoadNotice);
+  const setSkipZarrLoadNotice = useFreeBrowseStore(
+    (s) => s.setSkipZarrLoadNotice,
+  );
   const settingsDialogOpen = useFreeBrowseStore((s) => s.settingsDialogOpen);
   const setSettingsDialogOpen = useFreeBrowseStore(
     (s) => s.setSettingsDialogOpen,
@@ -373,6 +377,22 @@ export default function SettingsDialog({
                   className="text-sm font-medium"
                 >
                   Don't ask me to confirm turning on the zarr disk cache
+                </Label>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="skip-zarr-load-notice-settings"
+                  checked={skipZarrLoadNotice}
+                  onCheckedChange={(checked) =>
+                    setSkipZarrLoadNotice(checked as boolean)
+                  }
+                />
+                <Label
+                  htmlFor="skip-zarr-load-notice-settings"
+                  className="text-sm font-medium"
+                >
+                  Don't tell me which level was loaded from a zarr store
                 </Label>
               </div>
             </div>
