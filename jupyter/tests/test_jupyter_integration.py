@@ -68,14 +68,19 @@ const source = ts.transpileModule(fs.readFileSync(process.argv[1], 'utf8'), {
     const effects = [], volumes = [];
     const noop = () => {};
     const state = {showUploader: true, setShowUploader: noop, setCurrentImageIndex: noop,
-      incrementVolumeVersion: noop, setCurrentSurfaceIndex: noop, setActiveTab: noop};
+      incrementVolumeVersion: noop, setCurrentSurfaceIndex: noop, setActiveTab: noop,
+      setUrlLoadStatus: noop, addZarrVolumes: noop, addZarrLoadNotice: noop,
+      appMode: 'default', dragDropEnabled: true};
     const query = new URLSearchParams({vol: filename ? 'blob:https://hub.example/local-bytes' : 'https://example.org/legacy.nii'});
     if (filename) query.set('filename', filename);
     const modules = {
       react: {useCallback: f => f, useRef: value => ({current: value}), useEffect: f => effects.push(f)},
-      '@/store': {useFreeBrowseStore: selector => selector(state)},
+      '@/store': {useFreeBrowseStore: Object.assign(selector => selector(state), {getState: () => state})},
       '@/lib/deployment-config': {deploymentConfig: {serverless: true}, getFreeBrowseConfig: () => ({readUrlParams: true})},
-      '@/hooks/use-volumes': {applyLabelColormapsAfterLoad: async () => {}},
+      '@/lib/capabilities': {useCapabilities: () => ({fileUpload: true})},
+      '@/lib/load-errors': {describeLoadError: error => String(error)},
+      '@/lib/zarr': {isZarrUrl: () => false, probeZarr: async () => null, ZARR_SUPPORTED: true,
+        loadZarrLevel: async () => { throw new Error('not a zarr store'); }},
       '@niivue/niivue': {}
     };
     const fetched = [];

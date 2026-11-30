@@ -23,6 +23,7 @@ Try out the 'serverless' version: [https://freesurfer.github.io/freebrowse/](htt
 - [PET total volume of distribution (VT) overlaid on an MNI template](https://freesurfer.github.io/freebrowse/?nvd=https://raw.githubusercontent.com/pwighton/freebrowse-test-data/main/pet/petsurfer-bids/petsurfer-km.v9.nvd)
 - [4D PET data overlayed on MNI305](https://freesurfer.github.io/freebrowse/?nvd=https://raw.githubusercontent.com/freesurfer/freebrowse/refs/heads/main/data/remote/4d-pet-over-mni305.nvd)
   - This one may take some time to load.  NiiVue has optimizations for 4d data which have yet to be implemented
+- [
 
 ## Architecture
 
@@ -228,7 +229,7 @@ when there is none.
 FreeBrowse is published to npm as `freebrowse`:
 
 ```bash
-npm install freebrowse @niivue/niivue@1.0.0-rc.38
+npm install freebrowse @niivue/niivue@1.0.0-rc.146
 ```
 
 `@niivue/niivue` is a peer dependency: **you** create the NiiVue instance, FreeBrowse renders
