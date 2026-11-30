@@ -33,6 +33,7 @@ describe("store persistence follows the runtime config", () => {
           level: 0,
           levelCount: 1,
           dims: [8, 8, 8],
+          finestDims: [8, 8, 8],
           spacingUm: [1, 1, 1],
         },
       ],

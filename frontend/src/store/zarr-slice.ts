@@ -23,6 +23,10 @@ export interface ZarrLoadNotice extends ZarrVolumeOrigin {
   name: string;
   /** Voxel grid of the level that was read, display order. */
   dims: [number, number, number];
+  /** Voxel grid of level 0: what the streaming view matches stores on. */
+  finestDims: [number, number, number];
+  /** The colormap it was loaded with by request (`cmap=`), if any. */
+  colormap?: string;
 }
 
 /** Progress of a load started from a URL (a zarr store or a remote file). */

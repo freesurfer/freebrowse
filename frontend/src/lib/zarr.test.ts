@@ -99,18 +99,43 @@ describe("zarrViewAddress", () => {
   const query = "?zarr=https%3A%2F%2Fhost%2Fzarr%2F1234%3Fa%3D1%26b%3D2";
 
   test("a serverless build routes by hash, relative to the page", () => {
-    expect(zarrViewAddress(store, { serverless: true, basename: "/freebrowse/" })).toBe(
+    expect(zarrViewAddress([{ url: store }], { serverless: true, basename: "/freebrowse/" })).toBe(
       `#/zarr${query}`,
     );
   });
 
   test("with a backend the route is a path under the base", () => {
-    expect(zarrViewAddress(store, { serverless: false, basename: "/" })).toBe(
+    expect(zarrViewAddress([{ url: store }], { serverless: false, basename: "/" })).toBe(
       `/zarr${query}`,
     );
-    expect(zarrViewAddress(store, { serverless: false, basename: "/fb/" })).toBe(
+    expect(zarrViewAddress([{ url: store }], { serverless: false, basename: "/fb/" })).toBe(
       `/fb/zarr${query}`,
     );
+  });
+
+  test("several stores repeat the parameter, base first", () => {
+    expect(
+      zarrViewAddress([{ url: "https://host/a.zarr" }, { url: "https://host/b.zarr" }], {
+        serverless: true,
+        basename: "/",
+      }),
+    ).toBe("#/zarr?zarr=https%3A%2F%2Fhost%2Fa.zarr&zarr=https%3A%2F%2Fhost%2Fb.zarr");
+  });
+
+  test("a colormap follows the store it belongs to", () => {
+    const routing = { serverless: true, basename: "/" };
+    expect(
+      zarrViewAddress(
+        [{ url: "https://host/a.zarr" }, { url: "https://host/b.zarr", colormap: "Hot" }],
+        routing,
+      ),
+    ).toBe("#/zarr?zarr=https%3A%2F%2Fhost%2Fa.zarr&zarr=https%3A%2F%2Fhost%2Fb.zarr&cmap=Hot");
+    expect(
+      zarrViewAddress(
+        [{ url: "https://host/a.zarr", colormap: "Gold" }, { url: "https://host/b.zarr" }],
+        routing,
+      ),
+    ).toBe("#/zarr?zarr=https%3A%2F%2Fhost%2Fa.zarr&cmap=Gold&zarr=https%3A%2F%2Fhost%2Fb.zarr");
   });
 });
 

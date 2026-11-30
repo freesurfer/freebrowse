@@ -273,6 +273,8 @@ export function useFileLoading(
               ...origin,
               name: description.name || basename,
               dims: description.levels[level].dims,
+              finestDims: description.levels[0].dims,
+              ...(colormap ? { colormap } : {}),
             });
           }
         } else {

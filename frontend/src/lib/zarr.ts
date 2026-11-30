@@ -17,6 +17,7 @@ import type {
   NVChunkedVolume,
 } from "@niivue/niivue";
 import type { OmeZarrSource } from "@niivue/nv-ext-tile/zarr";
+import type { ZarrViewStore } from "@/lib/deployment-config";
 
 /**
  * Whether this build includes OME-Zarr support. The single-file build is made
@@ -92,15 +93,23 @@ export function resolveZarrUrl(url: string): string {
 }
 
 /**
- * The app's address for the zarr streaming view opened on `storeUrl`: the hash
- * route of a serverless build (relative, so it holds from `file://` too), or
- * the path route under `basename` when a backend serves the app.
+ * The app's address for the zarr streaming view opened on `stores` (the first
+ * is the base), each followed by its colormap if it has one: the hash route
+ * of a serverless build (relative, so it holds from `file://` too), or the
+ * path route under `basename` when a backend serves the app.
  */
 export function zarrViewAddress(
-  storeUrl: string,
+  stores: ZarrViewStore[],
   routing: { serverless: boolean; basename: string },
 ): string {
-  const query = `?zarr=${encodeURIComponent(storeUrl)}`;
+  const query =
+    "?" +
+    stores
+      .flatMap(({ url, colormap }) => [
+        `zarr=${encodeURIComponent(url)}`,
+        ...(colormap ? [`cmap=${encodeURIComponent(colormap)}`] : []),
+      ])
+      .join("&");
   if (routing.serverless) return `#/zarr${query}`;
   return `${routing.basename.replace(/\/+$/, "")}/zarr${query}`;
 }

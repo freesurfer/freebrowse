@@ -58,8 +58,8 @@ if (!ZARR_SUPPORTED) {
 // The default view links a loaded zarr store to the streaming view's route.
 if (ZARR_SUPPORTED) {
   configureFreeBrowse({
-    zarrViewUrl: (storeUrl) =>
-      zarrViewAddress(storeUrl, { serverless: isServerless, basename }),
+    zarrViewUrl: (stores) =>
+      zarrViewAddress(stores, { serverless: isServerless, basename }),
   });
 }
 

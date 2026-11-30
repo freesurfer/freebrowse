@@ -136,9 +136,22 @@ describe("useFileLoading — zarr stores", () => {
         level: 1,
         levelCount: 2,
         dims: [32, 32, 16],
+        finestDims: [64, 64, 32],
         spacingUm: [2, 2, 4],
       },
     ]);
+  });
+
+  test("the notice keeps a requested colormap, as niivue names it", async () => {
+    const { result } = setup();
+    await act(() =>
+      result.current.handleImagingFileSelect({
+        filename: "a.zarr",
+        url: "https://host/a.zarr",
+        colormap: "hot",
+      }),
+    );
+    expect(useFreeBrowseStore.getState().zarrLoadNotices[0].colormap).toBe("Hot");
   });
 
   test("no notice once the user has turned it off, or in the zarr view", async () => {
