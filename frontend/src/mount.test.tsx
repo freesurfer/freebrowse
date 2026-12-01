@@ -178,7 +178,7 @@ describe("mountFreeBrowse", () => {
     }
   });
 
-  test("slow attachToCanvas settling after destroy() timeout runs follow-up nv.destroy()", async () => {
+  test("slow attachToCanvas (>2s) defers one-shot nv.destroy() until attach settles", async () => {
     vi.useFakeTimers();
     let resolveAttach!: () => void;
     const attachDone = new Promise<void>((r) => {
@@ -199,20 +199,21 @@ describe("mountFreeBrowse", () => {
         handle = mount(container, { dragDrop: false });
       });
 
-      // Destroy while attachToCanvas is stalled
+      // Destroy while attachToCanvas is still pending
       await act(async () => {
         handle.destroy();
       });
       expect(ownedDestroySpy).not.toHaveBeenCalled();
 
-      // Advance past the 2s destroy settle timeout -> bounded first cleanup runs
-      await vi.advanceTimersByTimeAsync(2_100);
-      expect(ownedDestroySpy).toHaveBeenCalledTimes(1);
+      // Even past the 2s load-settle timeout, NiiVue's one-shot destroy() is
+      // NOT burned prematurely while attachToCanvas is still running.
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(ownedDestroySpy).not.toHaveBeenCalled();
 
-      // Slow attach finally finishes later -> follow-up teardown cleans up late listeners
+      // Once slow attach finishes, nv.destroy() runs cleanly exactly once.
       resolveAttach();
       await vi.advanceTimersByTimeAsync(0);
-      expect(ownedDestroySpy).toHaveBeenCalledTimes(2);
+      expect(ownedDestroySpy).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
       NiiVue.prototype.attachToCanvas = origAttach;
@@ -221,6 +222,30 @@ describe("mountFreeBrowse", () => {
       } else {
         delete (NiiVue.prototype as unknown as { destroy?: () => void }).destroy;
       }
+    }
+  });
+
+  test("failed attachToCanvas does not call canvas.getContext during destroy()", async () => {
+    const origAttach = NiiVue.prototype.attachToCanvas;
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    NiiVue.prototype.attachToCanvas = function (this: NiiVue, canvas: HTMLCanvasElement) {
+      this.canvas = canvas;
+      return Promise.reject(new Error("WebGL init failed")) as unknown as ReturnType<NiiVue["attachToCanvas"]>;
+    };
+    try {
+      let handle!: FreeBrowseHandle;
+      await act(async () => {
+        handle = mount(container, { dragDrop: false, persist: false });
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      getContextSpy.mockClear();
+      await act(async () => {
+        handle.destroy();
+      });
+      expect(getContextSpy).not.toHaveBeenCalled();
+    } finally {
+      NiiVue.prototype.attachToCanvas = origAttach;
     }
   });
 

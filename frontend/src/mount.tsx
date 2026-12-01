@@ -142,6 +142,7 @@ export function mountFreeBrowse(
   let destroyed = false;
   let finalized = false;
   let canvasAttached = false;
+  let attachPending = false;
   const destroyController = new AbortController();
 
   // Deterministic canvas attachment lifecycle: ImageCanvas reports the actual
@@ -160,11 +161,10 @@ export function mountFreeBrowse(
   const destroyOwnedNv = () => {
     if (hostInstance) return;
     const canvas = nv.canvas;
-    const attached = canvasAttached || Boolean(canvas);
     if (typeof nv.destroy === "function") {
       nv.destroy();
     }
-    releaseWebGLContext(nv, canvas, attached);
+    releaseWebGLContext(nv, canvas, canvasAttached);
   };
 
   const finalizeOwnedNv = () => {
@@ -182,13 +182,12 @@ export function mountFreeBrowse(
       // Allow React StrictMode or view re-attach to update the tracked promise.
       attachPromise = promise;
     }
-    // Prevent unhandled rejections AND run a follow-up teardown if a slow
-    // attach settles after destroy()'s bounded timeout already ran finalizeOwnedNv().
+    attachPending = true;
     const onSettled = (ok: boolean) => {
-      if (ok) canvasAttached = true;
-      if (destroyed && finalized) {
-        destroyOwnedNv();
+      if (attachPromise === promise) {
+        attachPending = false;
       }
+      if (ok) canvasAttached = true;
     };
     promise.then(
       () => onSettled(true),
@@ -403,23 +402,35 @@ export function mountFreeBrowse(
       destroyController.abort();
       clearPendingConfirmations(store);
       root.unmount();
-      const pending: Promise<unknown>[] = [...inFlightLoads];
-      if (attachPromise) pending.push(attachPromise);
-      if (pending.length > 0) {
+
+      // NiiVue's `destroy()` is one-shot (sets `_destroyed = true` and ignores
+      // later calls). Never burn it while `attachToCanvas` is still in flight,
+      // or a slow attach settling later will install a view/listeners/observer
+      // that can no longer be torn down. Wait for attach to settle first, and
+      // bound only `inFlightLoads` by DESTROY_SETTLE_TIMEOUT_MS.
+      const waitForLoads = (): Promise<void> => {
+        const pendingLoads = [...inFlightLoads];
+        if (pendingLoads.length === 0) return Promise.resolve();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const settleTimeout = new Promise<void>((resolve) => {
           timer = setTimeout(resolve, DESTROY_SETTLE_TIMEOUT_MS);
         });
-        Promise.race([Promise.allSettled(pending), settleTimeout]).then(
-          () => {
-            if (timer !== undefined) clearTimeout(timer);
-            finalizeOwnedNv();
-          },
-          () => {
-            if (timer !== undefined) clearTimeout(timer);
-            finalizeOwnedNv();
-          },
-        );
+        return Promise.race([
+          Promise.allSettled(pendingLoads).then(() => {}),
+          settleTimeout,
+        ]).then(() => {
+          if (timer !== undefined) clearTimeout(timer);
+        });
+      };
+
+      const pendingAttach = attachPending ? attachPromise : null;
+      if (pendingAttach) {
+        const afterAttach = () => {
+          void waitForLoads().then(finalizeOwnedNv, finalizeOwnedNv);
+        };
+        pendingAttach.then(afterAttach, afterAttach);
+      } else if (inFlightLoads.size > 0) {
+        void waitForLoads().then(finalizeOwnedNv, finalizeOwnedNv);
       } else {
         finalizeOwnedNv();
       }

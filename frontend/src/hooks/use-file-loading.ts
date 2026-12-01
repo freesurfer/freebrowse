@@ -9,12 +9,7 @@ import {
   type FreeBrowseConfig,
 } from "@/lib/deployment-config";
 import { describeLoadError } from "@/lib/load-errors";
-import {
-  assertNotLegacyDocument,
-  assertSelfContainedNvd,
-  prepareNvdBytes,
-  stripLoadedDocumentUrls,
-} from "@/lib/load-file";
+import { loadNvdIntoInstance } from "@/lib/load-file";
 import {
   isZarrUrl,
   loadZarrLevel,
@@ -82,52 +77,18 @@ export function useFileLoading(
       void syncViewerOptionsFromNiiVue;
       void updateSurfaceDetails;
 
-      let file: File;
-      if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
-        const rawBytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-        const bytes = prepareNvdBytes(rawBytes);
-        assertNotLegacyDocument(bytes);
-        if (effectiveConfig.allowExternalDocumentUrls === false) {
-          assertSelfContainedNvd(bytes);
-        }
-        file = new File([bytes], "scene.nvd", {
-          type: "application/octet-stream",
-        });
-      } else {
-        // Already-parsed JSON object (embedded __EMBEDDED_NVD_DATA__ path).
-        // Serialize first so validation inspects the exact JSON bytes NiiVue
-        // will deserialize with its `$num` / `$ta` reviver.
-        const jsonBytes = new TextEncoder().encode(JSON.stringify(data));
-        assertNotLegacyDocument(jsonBytes);
-        if (effectiveConfig.allowExternalDocumentUrls === false) {
-          assertSelfContainedNvd(jsonBytes);
-        }
-        file = new File([jsonBytes], "scene.nvd", {
-          type: "application/json",
-        });
-      }
+      const rawBytes =
+        data instanceof Uint8Array
+          ? data
+          : data instanceof ArrayBuffer
+            ? new Uint8Array(data)
+            : new TextEncoder().encode(JSON.stringify(data));
 
-      // `fill: "current"`: a setting the document OMITS keeps the instance's
-      // value. v9 documents are sparse (a setting equal to its default is not
-      // written), and niivue's default policy would reset every omitted setting
-      // to its built-in default, silently changing e.g. crosshair colour or view
-      // mode on every load. A document should only change what it sets.
-      const restrictUrls = effectiveConfig.allowExternalDocumentUrls === false;
-      const prevVolumes = restrictUrls ? new Set(nv.volumes ?? []) : null;
-      const prevMeshes = restrictUrls ? new Set(nv.meshes ?? []) : null;
-      try {
-        await nv.loadDocument(file, {
-          fill: "current",
-          ...(restrictUrls ? { resolveUrl: () => null } : {}),
-        });
-      } finally {
-        if (restrictUrls) {
-          stripLoadedDocumentUrls(nv, {
-            excludeVolumes: prevVolumes!,
-            excludeMeshes: prevMeshes!,
-          });
-        }
-      }
+      // `fill: "current"` (applied inside loadNvdIntoInstance): a setting the
+      // document OMITS keeps the instance's value.
+      await loadNvdIntoInstance(nv, rawBytes, "scene.nvd", {
+        allowExternalDocumentUrls: effectiveConfig.allowExternalDocumentUrls,
+      });
 
       // Select a first volume / surface so the details tabs have a target. The
       // lists themselves follow via events.

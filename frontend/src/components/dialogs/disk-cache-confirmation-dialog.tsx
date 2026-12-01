@@ -23,12 +23,11 @@ export default function DiskCacheConfirmationDialog({
 }: DiskCacheConfirmationDialogProps) {
   const uid = useId();
   const open = useFreeBrowseStore((s) => s.diskCacheConfirmDialogOpen);
-  const setOpen = useFreeBrowseStore((s) => s.setDiskCacheConfirmDialogOpen);
   const skip = useFreeBrowseStore((s) => s.skipDiskCacheConfirmation);
   const setSkip = useFreeBrowseStore((s) => s.setSkipDiskCacheConfirmation);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onCancel(); }}>
       <DialogContent onClose={onCancel}>
         <DialogHeader>
           <DialogTitle>Keep streamed data in the browser cache?</DialogTitle>

@@ -634,19 +634,23 @@ describe("assertSelfContainedNvd (JSON and CBOR)", () => {
     expect(() => assertSelfContainedNvd(bytes)).toThrow(/does not match first volume 3D voxel count/i);
   });
 
-  test("failed loadDocument does not wipe existing scene volume or mesh URLs", async () => {
+  test("failed loadDocument does not wipe existing or concurrently-added scene volume or mesh URLs", async () => {
     const existingVol = { url: "https://host/existing.nii.gz", _urlImageData: "https://host/existing.img" };
+    const concurrentVol = { url: "https://host/concurrent.nii.gz", _urlImageData: null };
     const existingMesh = { url: "https://host/existing.mz3", layers: [{ url: "https://host/layer.curv" }] };
+    const volumes: Array<{ url: string; _urlImageData: string | null }> = [existingVol];
     const loadDocument = vi.fn(
       async (
         _source: File,
         _opts?: { resolveUrl?: (u: string, k: string) => string | null },
       ) => {
+        // Simulate another volume being added while loadDocument fails on parse
+        volumes.push(concurrentVol);
         throw new Error("Unsupported document version");
       },
     );
     const nv = {
-      volumes: [existingVol],
+      volumes,
       meshes: [existingMesh],
       loadDocument,
     } as unknown as NiiVue;
@@ -659,9 +663,10 @@ describe("assertSelfContainedNvd (JSON and CBOR)", () => {
       loadFreeBrowseFile(nv, validSelfContained, { allowExternalDocumentUrls: false }),
     ).rejects.toThrow(/Unsupported document version/);
 
-    // Existing scene objects must keep their source URLs intact.
+    // Both existing and concurrently-added objects must keep their source URLs intact.
     expect(existingVol.url).toBe("https://host/existing.nii.gz");
     expect(existingVol._urlImageData).toBe("https://host/existing.img");
+    expect(concurrentVol.url).toBe("https://host/concurrent.nii.gz");
     expect(existingMesh.url).toBe("https://host/existing.mz3");
     expect(existingMesh.layers[0].url).toBe("https://host/layer.curv");
     // And loadDocument received resolveUrl returning null.

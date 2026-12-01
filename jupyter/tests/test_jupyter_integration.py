@@ -84,7 +84,7 @@ const source = ts.transpileModule(fs.readFileSync(process.argv[1], 'utf8'), {
       '@/lib/deployment-config': {deploymentConfig: {serverless: true}, getFreeBrowseConfig: () => ({readUrlParams: true, allowExternalDocumentUrls: true})},
       '@/lib/capabilities': {useCapabilities: () => ({fileUpload: true})},
       '@/lib/load-errors': {describeLoadError: error => String(error)},
-      '@/lib/load-file': {assertNotLegacyDocument: noop, assertSelfContainedNvd: noop, prepareNvdBytes: b => b, stripLoadedDocumentUrls: noop},
+      '@/lib/load-file': {loadNvdIntoInstance: async () => {}},
       '@/lib/zarr': {isZarrUrl: () => false, probeZarr: async () => null, ZARR_SUPPORTED: true,
         loadZarrLevel: async () => { throw new Error('not a zarr store'); }},
       '@niivue/niivue': {}

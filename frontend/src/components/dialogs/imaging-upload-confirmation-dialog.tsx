@@ -23,12 +23,11 @@ export default function ImagingUploadConfirmationDialog({
 }: ImagingUploadConfirmationDialogProps) {
   const uid = useId();
   const open = useFreeBrowseStore((s) => s.imagingUploadConfirmDialogOpen);
-  const setOpen = useFreeBrowseStore((s) => s.setImagingUploadConfirmDialogOpen);
   const skip = useFreeBrowseStore((s) => s.skipImagingUploadConfirmation);
   const setSkip = useFreeBrowseStore((s) => s.setSkipImagingUploadConfirmation);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onCancel(); }}>
       <DialogContent onClose={onCancel}>
         <DialogHeader>
           <DialogTitle>Upload imaging data to backend?</DialogTitle>

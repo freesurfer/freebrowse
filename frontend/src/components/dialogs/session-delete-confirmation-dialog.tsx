@@ -23,12 +23,11 @@ export default function SessionDeleteConfirmationDialog({
 }: SessionDeleteConfirmationDialogProps) {
   const uid = useId();
   const open = useFreeBrowseStore((s) => s.sessionDeleteConfirmDialogOpen);
-  const setOpen = useFreeBrowseStore((s) => s.setSessionDeleteConfirmDialogOpen);
   const skip = useFreeBrowseStore((s) => s.skipSessionDeleteConfirmation);
   const setSkip = useFreeBrowseStore((s) => s.setSkipSessionDeleteConfirmation);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onCancel(); }}>
       <DialogContent onClose={onCancel}>
         <DialogHeader>
           <DialogTitle>Delete this session?</DialogTitle>

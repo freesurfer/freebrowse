@@ -30,6 +30,8 @@ function isElementVisible(el: HTMLElement): boolean {
 const Dialog = ({ open = false, onOpenChange, children }: DialogProps) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const contentWrapperRef = React.useRef<HTMLDivElement>(null);
+  const onOpenChangeRef = React.useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   React.useEffect(() => {
     if (!open) return;
@@ -92,7 +94,7 @@ const Dialog = ({ open = false, onOpenChange, children }: DialogProps) => {
 
       e.stopPropagation();
       e.stopImmediatePropagation();
-      onOpenChange?.(false);
+      onOpenChangeRef.current?.(false);
     };
 
     // Escape closes while open. No body-scroll lock: the overlay is confined to
@@ -113,7 +115,7 @@ const Dialog = ({ open = false, onOpenChange, children }: DialogProps) => {
         previouslyFocused.focus({ preventScroll: true });
       }
     };
-  }, [open, onOpenChange]);
+  }, [open]);
 
   if (!open) return null;
 

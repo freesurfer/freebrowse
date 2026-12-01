@@ -764,6 +764,74 @@ export function stripLoadedDocumentUrls(
 }
 
 /**
+ * Validate and load raw `.nvd` bytes into `nv`. Shared by both `loadFreeBrowseFile`
+ * and `useFileLoading` so security validation and restricted-mode URL cleanup
+ * follow one code path.
+ */
+export async function loadNvdIntoInstance(
+  nv: NiiVue,
+  rawBytes: Uint8Array,
+  filename = "scene.nvd",
+  options: LoadFileOptions = {},
+): Promise<void> {
+  if (options.signal?.aborted) return;
+  const bytes = prepareNvdBytes(rawBytes);
+  assertNotLegacyDocument(bytes);
+  const restrictUrls = options.allowExternalDocumentUrls === false;
+  if (restrictUrls) {
+    assertSelfContainedNvd(bytes);
+  }
+  if (options.signal?.aborted) return;
+  const nvdFile = new File([bytes], filename || "scene.nvd", {
+    type: "application/octet-stream",
+  });
+  const prevVolumes = restrictUrls ? new Set(nv.volumes ?? []) : null;
+  const prevMeshes = restrictUrls ? new Set(nv.meshes ?? []) : null;
+  let sceneClearedByDoc = false;
+  let succeeded = false;
+  const onSceneCleared = () => {
+    sceneClearedByDoc = true;
+  };
+  if (restrictUrls && typeof nv.addEventListener === "function") {
+    nv.addEventListener("volumeRemoved", onSceneCleared);
+    nv.addEventListener("meshRemoved", onSceneCleared);
+  }
+  try {
+    await nv.loadDocument(nvdFile, {
+      fill: "current",
+      ...(restrictUrls ? { resolveUrl: () => null } : {}),
+    });
+    succeeded = true;
+  } finally {
+    if (restrictUrls && typeof nv.removeEventListener === "function") {
+      nv.removeEventListener("volumeRemoved", onSceneCleared);
+      nv.removeEventListener("meshRemoved", onSceneCleared);
+    }
+    // Scrub loaded document URLs if `loadDocument` succeeded, started from an
+    // empty scene, or actually reached the scene-replacement phase before
+    // failing. If the scene already held volumes/meshes and all of them are
+    // still present (an early parse/version error before `removeAllVolumes()`),
+    // skip cleanup so neither pre-existing nor concurrently-added scene objects
+    // lose their source URLs.
+    if (restrictUrls) {
+      const hadPrev = prevVolumes!.size > 0 || prevMeshes!.size > 0;
+      const curVols = new Set(nv.volumes ?? []);
+      const curMeshes = new Set(nv.meshes ?? []);
+      const allPrevStillPresent =
+        hadPrev &&
+        Array.from(prevVolumes!).every((v) => curVols.has(v)) &&
+        Array.from(prevMeshes!).every((m) => curMeshes.has(m));
+      if (succeeded || sceneClearedByDoc || !allPrevStillPresent) {
+        stripLoadedDocumentUrls(nv, {
+          excludeVolumes: prevVolumes!,
+          excludeMeshes: prevMeshes!,
+        });
+      }
+    }
+  }
+}
+
+/**
  * Load a neuroimaging volume (`.nii`, `.nii.gz`, `.mgh`, `.mgz`, ...) or
  * NiiVue document (`.nvd`) `File` into `nv`.
  */
@@ -775,32 +843,7 @@ export async function loadFreeBrowseFile(
   if (options.signal?.aborted) return;
   if (isNvdFilename(file.name)) {
     const rawBytes = new Uint8Array(await file.arrayBuffer());
-    if (options.signal?.aborted) return;
-    const bytes = prepareNvdBytes(rawBytes);
-    assertNotLegacyDocument(bytes);
-    const restrictUrls = options.allowExternalDocumentUrls === false;
-    if (restrictUrls) {
-      assertSelfContainedNvd(bytes);
-    }
-    if (options.signal?.aborted) return;
-    const nvdFile = new File([bytes], file.name || "scene.nvd", {
-      type: "application/octet-stream",
-    });
-    const prevVolumes = restrictUrls ? new Set(nv.volumes ?? []) : null;
-    const prevMeshes = restrictUrls ? new Set(nv.meshes ?? []) : null;
-    try {
-      await nv.loadDocument(nvdFile, {
-        fill: "current",
-        ...(restrictUrls ? { resolveUrl: () => null } : {}),
-      });
-    } finally {
-      if (restrictUrls) {
-        stripLoadedDocumentUrls(nv, {
-          excludeVolumes: prevVolumes!,
-          excludeMeshes: prevMeshes!,
-        });
-      }
-    }
+    await loadNvdIntoInstance(nv, rawBytes, file.name || "scene.nvd", options);
     return;
   }
   await nv.addVolume({ url: file, name: file.name });
