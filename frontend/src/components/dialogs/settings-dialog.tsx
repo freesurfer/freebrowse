@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useFreeBrowseStore } from "@/store";
 import { useViewerOptions } from "@/hooks/use-viewer-options";
 import { Eye, EyeOff } from "lucide-react";
@@ -30,6 +31,7 @@ export default function SettingsDialog({
   onUseWebGpuChange,
   hostInstance = false,
 }: SettingsDialogProps) {
+  const uid = useId();
   const useWebGpu = useFreeBrowseStore((s) => s.useWebGpu);
   const activeBackend = useFreeBrowseStore((s) => s.activeBackend);
   const skipDiskCacheConfirmation = useFreeBrowseStore(
@@ -221,27 +223,27 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="show-colorbar"
+                  id={`${uid}-show-colorbar`}
                   checked={viewerOptions.isColorbar}
                   onCheckedChange={(checked) =>
                     handleColorbarChange(checked as boolean)
                   }
                 />
-                <Label htmlFor="show-colorbar" className="text-sm font-medium">
+                <Label htmlFor={`${uid}-show-colorbar`} className="text-sm font-medium">
                   Show Colorbar
                 </Label>
               </div>
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="radiological-view"
+                  id={`${uid}-radiological-view`}
                   checked={viewerOptions.isRadiologicalConvention}
                   onCheckedChange={(checked) =>
                     handleRadiologicalChange(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="radiological-view"
+                  htmlFor={`${uid}-radiological-view`}
                   className="text-sm font-medium"
                 >
                   Radiological View
@@ -255,14 +257,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="interpolate-voxels"
+                  id={`${uid}-interpolate-voxels`}
                   checked={viewerOptions.interpolateVoxels}
                   onCheckedChange={(checked) =>
                     handleInterpolateVoxelsChange(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="interpolate-voxels"
+                  htmlFor={`${uid}-interpolate-voxels`}
                   className="text-sm font-medium"
                 >
                   Interpolate Voxels
@@ -277,14 +279,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="use-webgpu"
+                  id={`${uid}-use-webgpu`}
                   checked={useWebGpu && hasWebGpu}
                   disabled={!hasWebGpu || hostInstance}
                   onCheckedChange={(checked) =>
                     onUseWebGpuChange(checked === true)
                   }
                 />
-                <Label htmlFor="use-webgpu" className="text-sm font-medium">
+                <Label htmlFor={`${uid}-use-webgpu`} className="text-sm font-medium">
                   Use WebGPU when available
                 </Label>
               </div>
@@ -318,14 +320,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="skip-remove-confirmation"
+                  id={`${uid}-skip-remove-confirmation`}
                   checked={skipRemoveConfirmation}
                   onCheckedChange={(checked) =>
                     setSkipRemoveConfirmation(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="skip-remove-confirmation"
+                  htmlFor={`${uid}-skip-remove-confirmation`}
                   className="text-sm font-medium"
                 >
                   Don't ask me to confirm removals
@@ -334,14 +336,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="skip-imaging-upload-confirmation-settings"
+                  id={`${uid}-skip-imaging-upload-confirmation-settings`}
                   checked={skipImagingUploadConfirmation}
                   onCheckedChange={(checked) =>
                     setSkipImagingUploadConfirmation(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="skip-imaging-upload-confirmation-settings"
+                  htmlFor={`${uid}-skip-imaging-upload-confirmation-settings`}
                   className="text-sm font-medium"
                 >
                   Don't ask me to confirm imaging data uploads
@@ -350,14 +352,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="skip-session-delete-confirmation-settings"
+                  id={`${uid}-skip-session-delete-confirmation-settings`}
                   checked={skipSessionDeleteConfirmation}
                   onCheckedChange={(checked) =>
                     setSkipSessionDeleteConfirmation(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="skip-session-delete-confirmation-settings"
+                  htmlFor={`${uid}-skip-session-delete-confirmation-settings`}
                   className="text-sm font-medium"
                 >
                   Don't ask me to confirm session deletions
@@ -366,14 +368,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="skip-disk-cache-confirmation-settings"
+                  id={`${uid}-skip-disk-cache-confirmation-settings`}
                   checked={skipDiskCacheConfirmation}
                   onCheckedChange={(checked) =>
                     setSkipDiskCacheConfirmation(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="skip-disk-cache-confirmation-settings"
+                  htmlFor={`${uid}-skip-disk-cache-confirmation-settings`}
                   className="text-sm font-medium"
                 >
                   Don't ask me to confirm turning on the zarr disk cache
@@ -382,14 +384,14 @@ export default function SettingsDialog({
 
               <div className="flex items-center space-x-2">
                 <Checkbox
-                  id="skip-zarr-load-notice-settings"
+                  id={`${uid}-skip-zarr-load-notice-settings`}
                   checked={skipZarrLoadNotice}
                   onCheckedChange={(checked) =>
                     setSkipZarrLoadNotice(checked as boolean)
                   }
                 />
                 <Label
-                  htmlFor="skip-zarr-load-notice-settings"
+                  htmlFor={`${uid}-skip-zarr-load-notice-settings`}
                   className="text-sm font-medium"
                 >
                   Don't tell me which level was loaded from a zarr store

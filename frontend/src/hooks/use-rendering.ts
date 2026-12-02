@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { useFreeBrowseStore } from "@/store";
+import { useFreeBrowseStore, useFreeBrowseStoreApi } from "@/store";
 import type { NiiVue } from "@niivue/niivue";
 import {
   gpuMemoryFor,
@@ -21,6 +21,7 @@ export function useRendering(
   nvRef: React.RefObject<NiiVue | null>,
   hostInstance: boolean,
 ) {
+  const storeApi = useFreeBrowseStoreApi();
   const setUseWebGpuPreference = useFreeBrowseStore((s) => s.setUseWebGpu);
   const setActiveBackend = useFreeBrowseStore((s) => s.setActiveBackend);
   const setZarrSettings = useFreeBrowseStore((s) => s.setZarrSettings);
@@ -30,7 +31,7 @@ export function useRendering(
     async (backend: RenderBackend): Promise<void> => {
       const nv = nvRef.current;
       if (!nv) return;
-      const { zarrSettings } = useFreeBrowseStore.getState();
+      const { zarrSettings } = storeApi.getState();
       nv.opts.maxChunkResidencyBytes = gpuMemoryFor(
         backend,
         zarrSettings.gpuMemory,
@@ -47,7 +48,7 @@ export function useRendering(
       }
       setActiveBackend((nv.backend as RenderBackend | undefined) ?? null);
     },
-    [nvRef, setActiveBackend],
+    [nvRef, setActiveBackend, storeApi],
   );
 
   // Track the backend the view actually got. Asking for WebGPU can still land
@@ -60,14 +61,14 @@ export function useRendering(
       const backend = (nv.backend as RenderBackend | undefined) ?? null;
       setActiveBackend(backend);
       if (!backend || hostInstance) return;
-      const { zarrSettings } = useFreeBrowseStore.getState();
+      const { zarrSettings } = storeApi.getState();
       const memory = gpuMemoryFor(backend, zarrSettings.gpuMemory);
       if (nv.opts.maxChunkResidencyBytes !== memory) void restartView(backend);
     };
     nv.addEventListener("viewAttached", onViewAttached);
     if (nv.canvas) onViewAttached();
     return () => nv.removeEventListener("viewAttached", onViewAttached);
-  }, [nvRef, hostInstance, setActiveBackend, restartView]);
+  }, [nvRef, hostInstance, setActiveBackend, restartView, storeApi]);
 
   // The settings dialog's WebGPU switch.
   const setUseWebGpu = useCallback(
@@ -84,7 +85,7 @@ export function useRendering(
     async (bytes: number): Promise<void> => {
       const nv = nvRef.current;
       if (!nv || hostInstance) return;
-      const state = useFreeBrowseStore.getState();
+      const state = storeApi.getState();
       const backend =
         state.activeBackend ?? preferredBackend(state.useWebGpu);
       setZarrSettings({
@@ -92,7 +93,7 @@ export function useRendering(
       });
       await restartView(backend);
     },
-    [nvRef, hostInstance, setZarrSettings, restartView],
+    [nvRef, hostInstance, setZarrSettings, restartView, storeApi],
   );
 
   return { setUseWebGpu, setGpuMemory };

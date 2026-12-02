@@ -4,7 +4,7 @@ import {
   type SettingsSavePolicy,
 } from "@niivue/niivue";
 import { gpuMemoryFor, preferredBackend } from "@/lib/rendering";
-import { useFreeBrowseStore } from "@/store";
+import { getDefaultFreeBrowseStore, type FreeBrowseStoreApi } from "@/store";
 
 /**
  * The options FreeBrowse constructs its NiiVue instance with. Shared by the
@@ -50,12 +50,13 @@ export const FREEBROWSE_SAVE_SETTINGS: SettingsSavePolicy = {
  */
 export function createFreeBrowseInstance(
   overrides: Partial<NiiVueOptions> = {},
+  storeApi: FreeBrowseStoreApi = getDefaultFreeBrowseStore(),
 ): NiiVue {
   // niivue draws with WebGL2 unless asked for WebGPU, and falls back to WebGL2
   // by itself when WebGPU cannot start. The GPU memory a streamed volume may
   // take is read when the view starts, and differs by backend; `useRendering`
   // corrects it if the fallback happened.
-  const { useWebGpu, zarrSettings } = useFreeBrowseStore.getState();
+  const { useWebGpu, zarrSettings } = storeApi.getState();
   const backend = preferredBackend(useWebGpu);
   return new NiiVue({
     ...DEFAULT_NIIVUE_OPTIONS,

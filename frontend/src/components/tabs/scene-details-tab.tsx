@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { useCapabilities } from "@/lib/capabilities";
 import { ZARR_SUPPORTED } from "@/lib/zarr";
 import { MAX_ZARR_OVERLAYS } from "@/hooks/use-zarr-stream";
-import { deploymentConfig } from "@/lib/deployment-config";
+import { useFreeBrowseConfig } from "@/lib/config-context";
 import type { ZarrStream, ZarrVolumeOrigin } from "@/store/zarr-slice";
 import type { NiiVue, NVImage } from "@niivue/niivue";
 
@@ -139,6 +139,7 @@ export default function SceneDetailsTab({
   onMoveVolumeUp,
   onMoveVolumeDown,
 }: SceneDetailsTabProps) {
+  const { downloadDisabled } = useFreeBrowseConfig();
   const currentImageIndex = useFreeBrowseStore((s) => s.currentImageIndex);
   const setCurrentImageIndex = useFreeBrowseStore(
     (s) => s.setCurrentImageIndex,
@@ -378,10 +379,10 @@ export default function SceneDetailsTab({
                 disabled={
                   volumes.length === 0 ||
                   drawingOptions.enabled ||
-                  deploymentConfig.downloadDisabled
+                  downloadDisabled
                 }
                 title={
-                  deploymentConfig.downloadDisabled
+                  downloadDisabled
                     ? "Download is disabled in this deployment"
                     : undefined
                 }

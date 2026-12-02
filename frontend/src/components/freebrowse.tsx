@@ -23,8 +23,13 @@ import {
 import { DEFAULT_GPU_MEMORY, preferredBackend } from "@/lib/rendering";
 import type { NiiVue } from "@niivue/niivue";
 import { rightDragModeFor, type FreeBrowseMode } from "@/lib/capabilities";
-import { getFreeBrowseConfig } from "@/lib/deployment-config";
-import { useFreeBrowseStore } from "@/store";
+import { useFreeBrowseConfig } from "@/lib/config-context";
+import { applyExportLockdownToInstance } from "@/lib/disable-export";
+import {
+  useFreeBrowseStore,
+  useFreeBrowseStoreApi,
+  type FreeBrowseStoreApi,
+} from "@/store";
 import ViewerShell from "./viewer-shell";
 import Sidebar from "./sidebar";
 import ZarrOpener from "./zarr-opener";
@@ -71,15 +76,21 @@ export interface FreeBrowseProps {
    * (see `lib/capabilities.ts`). Default `"default"`, the full viewer.
    */
   mode?: FreeBrowseMode;
+  /** Internal callback receiving the `nv.attachToCanvas()` promise once canvas mounts. */
+  onAttachCanvas?: (promise: Promise<unknown>) => void;
 }
 
-// The mode the instance's scene was last used in. Both modes share one NiiVue
-// instance and one store, and what one mode leaves loaded is not valid in the
-// other (a streamed base under the drawing tools, say).
-let sceneMode: FreeBrowseMode | null = null;
+// The mode each NiiVue instance's scene was last used in. Tracked per instance
+// so mounting a second viewer in another mode never resets a sibling viewer's
+// scene, while switching routes on the same instance (`/` <-> `/zarr`) still
+// empties what the previous mode left loaded.
+const sceneModeByInstance = new WeakMap<NiiVue, FreeBrowseMode>();
 
 /** Empty the scene and the store's view of it, for a change of mode. */
-async function resetScene(nv: NiiVue): Promise<void> {
+async function resetScene(
+  nv: NiiVue,
+  storeApi: FreeBrowseStoreApi,
+): Promise<void> {
   try {
     nv.drawIsEnabled = false;
     if (nv.drawingVolume) nv.closeDrawing();
@@ -90,7 +101,7 @@ async function resetScene(nv: NiiVue): Promise<void> {
     console.error("Error clearing the scene:", error);
   }
   // No UI is mounted to hear niivue's events, so the store is reset by hand.
-  useFreeBrowseStore.setState((state) => ({
+  storeApi.setState((state) => ({
     currentImageIndex: null,
     currentSurfaceIndex: null,
     showUploader: true,
@@ -114,27 +125,33 @@ async function resetScene(nv: NiiVue): Promise<void> {
 export default function FreeBrowse(props: FreeBrowseProps) {
   const { nv } = props;
   const mode = props.mode ?? "default";
+  const storeApi = useFreeBrowseStoreApi();
   const appMode = useFreeBrowseStore((s) => s.appMode);
-  const [ready, setReady] = useState(
-    () => sceneMode === null || sceneMode === mode,
-  );
+  const [ready, setReady] = useState(() => {
+    const prev = sceneModeByInstance.get(nv);
+    return prev === undefined || prev === mode;
+  });
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      if (sceneMode !== null && sceneMode !== mode) await resetScene(nv);
-      sceneMode = mode;
-      useFreeBrowseStore.getState().setAppMode(mode);
-      useFreeBrowseStore.getState().setViewerOptions((options) => ({
+      const prev = sceneModeByInstance.get(nv);
+      if (prev !== undefined && prev !== mode) {
+        await resetScene(nv, storeApi);
+      }
+      if (cancelled) return;
+      sceneModeByInstance.set(nv, mode);
+      storeApi.getState().setAppMode(mode);
+      storeApi.getState().setViewerOptions((options) => ({
         ...options,
         dragMode: rightDragModeFor(mode, options.dragMode),
       }));
-      if (!cancelled) setReady(true);
+      setReady(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [mode, nv]);
+  }, [mode, nv, storeApi]);
 
   if (!ready || appMode !== mode) return null;
   return <FreeBrowseView {...props} mode={mode} />;
@@ -148,8 +165,16 @@ function FreeBrowseView({
   sidebar,
   footer,
   mode = "default",
+  onAttachCanvas,
 }: FreeBrowseProps) {
-  const expose = exposeGlobal ?? getFreeBrowseConfig().exposeGlobal;
+  const config = useFreeBrowseConfig();
+  const storeApi = useFreeBrowseStoreApi();
+  const expose = exposeGlobal ?? config.exposeGlobal;
+
+  useEffect(() => {
+    if (!config.downloadDisabled) return;
+    return applyExportLockdownToInstance(nv);
+  }, [nv, config.downloadDisabled]);
 
   // Initial layout / loading preferences from the host. Applied on mount and
   // whenever the props change; the user's own toggles are left alone otherwise.
@@ -166,8 +191,8 @@ function FreeBrowseView({
     }
     if (sidebar !== undefined) patch.sidebarOpen = sidebar;
     if (footer !== undefined) patch.footerOpen = footer;
-    if (Object.keys(patch).length) useFreeBrowseStore.setState(patch);
-  }, [dragDrop, sidebar, footer]);
+    if (Object.keys(patch).length) storeApi.setState(patch);
+  }, [storeApi, dragDrop, sidebar, footer]);
   const nvRef = useRef<NiiVue | null>(nv);
   nvRef.current = nv;
 
@@ -176,13 +201,13 @@ function FreeBrowseView({
   // both FreeBrowse's own command wrappers and external callers driving the
   // instance (window.freebrowse.nv) update the UI through the same path.
   useEffect(() => {
-    const teardown = registerNiiVueEvents(nv, createStoreSyncTarget(nv));
+    const teardown = registerNiiVueEvents(nv, createStoreSyncTarget(nv, storeApi));
     if (expose) window.freebrowse = { nv }; // typed in src/window.d.ts
     return () => {
       teardown();
       if (window.freebrowse?.nv === nv) delete window.freebrowse;
     };
-  }, [nv, expose]);
+  }, [nv, storeApi, expose]);
 
   // --- Hooks ---
   const {
@@ -272,6 +297,7 @@ function FreeBrowseView({
     applyViewerOptions,
     syncViewerOptionsFromNiiVue,
     updateSurfaceDetails,
+    config,
   );
 
   const { openZarrStore, addZarrStore, selectZarrFrame } =
@@ -283,11 +309,11 @@ function FreeBrowseView({
 
   // The disk cache writes streamed data to the browser's storage: ask first.
   const handleZarrDiskCacheChange = async (enabled: boolean) => {
-    if (enabled && !(await requestDiskCacheConfirmation())) return;
-    useFreeBrowseStore.getState().setZarrSettings({ diskCache: enabled });
+    if (enabled && !(await requestDiskCacheConfirmation(storeApi))) return;
+    storeApi.getState().setZarrSettings({ diskCache: enabled });
   };
   const handleZarrSettingsReset = () => {
-    const state = useFreeBrowseStore.getState();
+    const state = storeApi.getState();
     state.resetZarrSettings();
     void setGpuMemory(
       DEFAULT_GPU_MEMORY[
@@ -314,6 +340,7 @@ function FreeBrowseView({
       nvCanvasEmptyState={
         mode === "zarr" ? <ZarrOpener onOpen={(url) => void openZarrStore(url)} /> : undefined
       }
+      onAttachCanvas={onAttachCanvas}
       sidebar={
         <Sidebar
           nvRef={nvRef}
@@ -402,16 +429,16 @@ function FreeBrowseView({
             hostInstance={hostInstance}
           />
           <ImagingUploadConfirmationDialog
-            onConfirm={() => resolveImagingUploadConfirmation(true)}
-            onCancel={() => resolveImagingUploadConfirmation(false)}
+            onConfirm={() => resolveImagingUploadConfirmation(true, storeApi)}
+            onCancel={() => resolveImagingUploadConfirmation(false, storeApi)}
           />
           <SessionDeleteConfirmationDialog
-            onConfirm={() => resolveSessionDeleteConfirmation(true)}
-            onCancel={() => resolveSessionDeleteConfirmation(false)}
+            onConfirm={() => resolveSessionDeleteConfirmation(true, storeApi)}
+            onCancel={() => resolveSessionDeleteConfirmation(false, storeApi)}
           />
           <DiskCacheConfirmationDialog
-            onConfirm={() => resolveDiskCacheConfirmation(true)}
-            onCancel={() => resolveDiskCacheConfirmation(false)}
+            onConfirm={() => resolveDiskCacheConfirmation(true, storeApi)}
+            onCancel={() => resolveDiskCacheConfirmation(false, storeApi)}
           />
           <ZarrLoadedDialog />
         </>

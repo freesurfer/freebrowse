@@ -6,26 +6,57 @@ import { NiiVue } from "@niivue/niivue";
 interface ImageCanvasProps {
   viewMode: "axial" | "coronal" | "sagittal" | "ACS" | "ACSR" | "render";
   nvRef: NiiVue;
+  onAttachCanvas?: (promise: Promise<unknown>) => void;
 }
 
-export default function ImageCanvas({ viewMode, nvRef }: ImageCanvasProps) {
+export default function ImageCanvas({
+  viewMode,
+  nvRef,
+  onAttachCanvas,
+}: ImageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const nv = nvRef;
-    console.log("NiiVue attached to canvas", nv);
-    if (!canvas) return;
-    if (!nv) return;
-    nv.attachToCanvas(canvas);
-    // Deliberately no `nv.sliceType = ...` here: the view mode is owned by
-    // use-viewer-options (app: pushed from the store on init; host-owned
-    // instance: read FROM the instance). Setting it on canvas mount would
-    // clobber a host's slice type with the store's stale value, because this
-    // child effect runs before the parent's init effect.
-    setImageLoaded(true);
+    if (!canvas || !nv) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      // Only attach (and report the promise to mountFreeBrowse) after the
+      // microtask so React StrictMode's cancelled first pass never starts a
+      // throwaway WebGL context or records a cancelled promise.
+      // Note: sliceType is intentionally not set here — it is applied through
+      // use-viewer-options so host-owned NiiVue instances keep their own view.
+      const attachPromise = Promise.resolve().then(() =>
+        nv.attachToCanvas(canvas),
+      );
+      onAttachCanvas?.(attachPromise);
+      void attachPromise.then(
+        () => {
+          if (!cancelled) {
+            setAttachError(null);
+            setImageLoaded(true);
+          }
+        },
+        (err) => {
+          console.error("NiiVue attachToCanvas failed:", err);
+          if (!cancelled) {
+            setAttachError(
+              err instanceof Error && err.message
+                ? err.message
+                : "Failed to initialize the viewer canvas.",
+            );
+          }
+        },
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
     // Mount-once: attach the canvas exactly once. Later view-mode changes are
     // applied through use-viewer-options, never by re-attaching.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -73,8 +104,8 @@ export default function ImageCanvas({ viewMode, nvRef }: ImageCanvasProps) {
       {getViewLabel()}
       {renderMultiView()}
       {!imageLoaded && (
-        <div className="absolute inset-0 flex items-center justify-center text-white">
-          Loading image...
+        <div className="absolute inset-0 flex items-center justify-center text-white px-4 text-center">
+          {attachError ?? "Loading image..."}
         </div>
       )}
     </div>

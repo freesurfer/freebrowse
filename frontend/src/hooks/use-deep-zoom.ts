@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useFreeBrowseStore } from "@/store";
+import { useFreeBrowseStoreApi } from "@/store";
 import { DRAG_MODE } from "@niivue/niivue";
 import type { NiiVue } from "@niivue/niivue";
 import {
@@ -14,9 +14,10 @@ import {
  * mode, over a 2D slice. Inert in the default view.
  */
 export function useDeepZoom(nvRef: React.RefObject<NiiVue | null>) {
+  const storeApi = useFreeBrowseStoreApi();
   useEffect(() => {
     const nv = nvRef.current;
-    if (!nv || useFreeBrowseStore.getState().appMode !== "zarr") return;
+    if (!nv || storeApi.getState().appMode !== "zarr") return;
 
     const onWheel = (event: WheelEvent) => {
       const canvas = nv.canvas;
@@ -65,5 +66,5 @@ export function useDeepZoom(nvRef: React.RefObject<NiiVue | null>) {
     window.addEventListener("wheel", onWheel, { capture: true, passive: false });
     return () =>
       window.removeEventListener("wheel", onWheel, { capture: true });
-  }, [nvRef]);
+  }, [nvRef, storeApi]);
 }
