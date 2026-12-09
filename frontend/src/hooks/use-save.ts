@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { useFreeBrowseStore } from "@/store";
+import { describeZarrRegion } from "@/lib/zarr-region";
 import { gzipUint8Array, uint8ArrayToBase64 } from "@/lib/niivue-helpers";
 import { retargetVolumeUrls } from "@/lib/nvd-volume-urls";
 import { requestImagingUploadConfirmation } from "@/lib/confirmations";
@@ -58,6 +59,9 @@ export function useSave(nvRef: React.RefObject<NiiVue | null>) {
               ? volume.url
               : "",
           ...(zarr ? { zarrLevel: zarr.level } : {}),
+          ...(zarr?.region
+            ? { zarrRegion: describeZarrRegion(zarr.region) }
+            : {}),
         };
       });
 

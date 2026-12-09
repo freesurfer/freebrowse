@@ -11,6 +11,7 @@ import {
   probeZarr,
   ZARR_SUPPORTED,
 } from "@/lib/zarr";
+import { parseZarrRegion, type ZarrRegion } from "@/lib/zarr-region";
 
 const LEGACY_NVD_MESSAGE =
   "This .nvd predates the niivue document schema (it has `imageOptionsArray` " +
@@ -249,14 +250,27 @@ export function useFileLoading(
           : undefined;
 
         const basename = file.filename.split("/").pop() || file.filename;
-        if (file.zarr || isZarrUrl(file.url)) {
-          // One whole pyramid level, read into memory: from here on it is an
-          // ordinary volume. niivue picks readers by file extension and would
-          // hand a store's directory URL to the NIfTI reader.
+        const isZarr = file.zarr || isZarrUrl(file.url);
+        let region: ZarrRegion | undefined;
+        if (file.region !== undefined) {
+          if (!isZarr)
+            throw new Error("region= applies to a zarr store, not a volume file.");
+          region = parseZarrRegion(file.region) ?? undefined;
+          if (!region)
+            throw new Error(
+              `Cannot read the region "${file.region}": write it as x0:x1,y0:y1,z0:z1 in level 0 voxels.`,
+            );
+        }
+        if (isZarr) {
+          // One pyramid level (or a region of one), read into memory: from
+          // here on it is an ordinary volume. niivue picks readers by file
+          // extension and would hand a store's directory URL to the NIfTI
+          // reader.
           console.log("Adding zarr store to scene:", file.url);
           const loaded = await loadZarrLevel(nv, file.url, {
             zarrVersion: file.zarrVersion,
             colormap,
+            region,
           });
           const { description, level } = loaded;
           const origin = {
@@ -264,6 +278,9 @@ export function useFileLoading(
             level,
             levelCount: description.levels.length,
             spacingUm: description.levels[level].spacingUm,
+            ...(loaded.region
+              ? { region: loaded.region, box: loaded.box }
+              : {}),
           };
           addZarrVolumes(loaded.volumeIds, origin);
           // Tell the user which level they are looking at, and where the
@@ -272,7 +289,7 @@ export function useFileLoading(
             addZarrLoadNotice({
               ...origin,
               name: description.name || basename,
-              dims: description.levels[level].dims,
+              dims: loaded.box.dims,
               finestDims: description.levels[0].dims,
               ...(colormap ? { colormap } : {}),
             });
@@ -530,15 +547,16 @@ export function useFileLoading(
   // `?vol=` takes a volume file, or a zarr store whose URL has a `.zarr`
   // segment; `?zarr=` takes a store whose URL has none (DANDI's). Either may
   // be repeated and mixed: they load one after another in the order written,
-  // so the first is the base layer. `cmap=` (a colormap) and `filename=`
-  // apply to the volume written just before them.
+  // so the first is the base layer. `cmap=` (a colormap), `filename=` and
+  // `region=` (part of a zarr store) apply to the volume written just before
+  // them.
   useEffect(() => {
     if (!getFreeBrowseConfig().readUrlParams) return;
     // The zarr view reads its own parameter (use-zarr-stream).
     if (useFreeBrowseStore.getState().appMode !== "default") return;
     const urlParams = new URLSearchParams(window.location.search);
     const items: FileItem[] = [];
-    // A `filename=` / `cmap=` written before any volume goes to the first.
+    // One written before any volume goes to the first.
     const leading: Partial<FileItem> = {};
     for (const [key, value] of urlParams) {
       if (!value) continue;
@@ -550,10 +568,11 @@ export function useFileLoading(
             ? { filename, url: value, zarr: true }
             : { filename, url: value },
         );
-      } else if (key === "filename" || key === "cmap") {
+      } else if (key === "filename" || key === "cmap" || key === "region") {
         const target = items.at(-1) ?? leading;
         if (key === "filename") target.filename = value;
-        else target.colormap = value;
+        else if (key === "cmap") target.colormap = value;
+        else target.region = value;
       }
     }
     if (items.length > 0) Object.assign(items[0], leading);

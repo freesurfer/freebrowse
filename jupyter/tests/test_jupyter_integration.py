@@ -81,6 +81,7 @@ const source = ts.transpileModule(fs.readFileSync(process.argv[1], 'utf8'), {
       '@/lib/load-errors': {describeLoadError: error => String(error)},
       '@/lib/zarr': {isZarrUrl: () => false, probeZarr: async () => null, ZARR_SUPPORTED: true,
         loadZarrLevel: async () => { throw new Error('not a zarr store'); }},
+      '@/lib/zarr-region': {parseZarrRegion: () => null},
       '@niivue/niivue': {}
     };
     const fetched = [];

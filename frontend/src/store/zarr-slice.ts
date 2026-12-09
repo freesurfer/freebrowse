@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 import type { FreeBrowseMode } from "@/lib/capabilities";
 import type { ZarrDescription } from "@/lib/zarr";
+import type { ZarrBox, ZarrRegion } from "@/lib/zarr-region";
 
 /** Where an in-memory volume that was read from a zarr store came from. */
 export interface ZarrVolumeOrigin {
@@ -12,6 +13,10 @@ export interface ZarrVolumeOrigin {
   levelCount: number;
   /** Voxel spacing of that level in display order, micrometres. */
   spacingUm: [number, number, number];
+  /** The part of the store that was read; absent for a whole level. */
+  region?: ZarrRegion;
+  /** Where those voxels sit in the level's display grid; absent likewise. */
+  box?: ZarrBox;
 }
 
 /**

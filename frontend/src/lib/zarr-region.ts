@@ -1,0 +1,144 @@
+/**
+ * Regions of an OME-Zarr store: the part of a store a load is cut to, how it
+ * is written in a URL, and which voxels of a pyramid level it covers. Pure
+ * arithmetic on a store's description; the reading is in `zarr.ts`.
+ */
+import type { ZarrDescription } from "@/lib/zarr";
+
+/** Per-channel budget of the automatic level pick (nv-ext-tile's default too). */
+export const ZARR_LEVEL_BUDGET_BYTES = 256 * 1024 * 1024;
+
+export type Vec3 = [number, number, number];
+
+/**
+ * Part of a store: a half-open range of level 0 voxel indices along each of
+ * the store's own x, y and z axes, in that order (what
+ * `array[z0:z1, y0:y1, x0:x1]` reads from level 0 of a `zyx` store).
+ */
+export type ZarrRegion = [[number, number], [number, number], [number, number]];
+
+/** A box of voxels in one level's display grid. */
+export interface ZarrBox {
+  origin: Vec3;
+  dims: Vec3;
+}
+
+/**
+ * How one display axis sits on the store: which of the store's x, y, z axes
+ * (0, 1, 2) it follows, and whether it runs against it. niivue shows a store
+ * turned to its anatomical frame, so display y and z usually run backwards.
+ */
+export interface ZarrDisplayAxis {
+  axis: number;
+  flip: boolean;
+}
+
+/** Read `x0:x1,y0:y1,z0:z1` (the `region=` parameter), or null if it is not one. */
+export function parseZarrRegion(text: string): ZarrRegion | null {
+  const match = /^(\d+):(\d+),(\d+):(\d+),(\d+):(\d+)$/.exec(
+    text.replace(/\s+/g, ""),
+  );
+  if (!match) return null;
+  const n = match.slice(1).map(Number);
+  const region: ZarrRegion = [
+    [n[0], n[1]],
+    [n[2], n[3]],
+    [n[4], n[5]],
+  ];
+  return region.every(([start, end]) => start < end) ? region : null;
+}
+
+/** A region as the `region=` parameter writes it. */
+export function formatZarrRegion(region: ZarrRegion): string {
+  return region.map(([start, end]) => `${start}:${end}`).join(",");
+}
+
+/** A region for people: "x 0:8170, y 1024:2048, z 0:1024". */
+export function describeZarrRegion(region: ZarrRegion): string {
+  return region
+    .map(([start, end], a) => `${"xyz"[a]} ${start}:${end}`)
+    .join(", ");
+}
+
+function displayAxesFor(description: ZarrDescription): ZarrDisplayAxis[] {
+  if (!description.displayAxes)
+    throw new Error("This store cannot be read by region.");
+  return description.displayAxes;
+}
+
+/**
+ * The voxels of `level` that cover a region: its box in that level's display
+ * grid, widened to whole voxels and cut to the store. Throws when the region
+ * lies outside the store.
+ */
+export function regionAtLevel(
+  description: ZarrDescription,
+  region: ZarrRegion,
+  level: number,
+): ZarrBox {
+  const axes = displayAxesFor(description);
+  const finest = description.levels[0].dims;
+  const dims = description.levels[level].dims;
+  const origin: Vec3 = [0, 0, 0];
+  const size: Vec3 = [0, 0, 0];
+  for (let a = 0; a < 3; a++) {
+    const [start, end] = region[axes[a].axis].map((v) =>
+      Math.min(Math.max(v, 0), finest[a]),
+    );
+    const low = axes[a].flip ? finest[a] - end : start;
+    const high = axes[a].flip ? finest[a] - start : end;
+    origin[a] = Math.floor((low * dims[a]) / finest[a]);
+    size[a] =
+      Math.min(dims[a], Math.ceil((high * dims[a]) / finest[a])) - origin[a];
+    if (size[a] <= 0) throw new Error("The region lies outside the store.");
+  }
+  return { origin, dims: size };
+}
+
+/** The region of the store that a box of `level`'s display grid covers. */
+export function boxRegion(
+  description: ZarrDescription,
+  level: number,
+  box: ZarrBox,
+): ZarrRegion {
+  const axes = displayAxesFor(description);
+  const finest = description.levels[0].dims;
+  const dims = description.levels[level].dims;
+  const region: ZarrRegion = [
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ];
+  for (let a = 0; a < 3; a++) {
+    const low = Math.floor((box.origin[a] * finest[a]) / dims[a]);
+    const high = Math.min(
+      finest[a],
+      Math.ceil(((box.origin[a] + box.dims[a]) * finest[a]) / dims[a]),
+    );
+    region[axes[a].axis] = axes[a].flip
+      ? [finest[a] - high, finest[a] - low]
+      : [low, high];
+  }
+  return region;
+}
+
+/**
+ * The level a region loads at: the finest whose box for the region fits the
+ * per-channel budget, else the coarsest. `bytes` is one channel of that box.
+ */
+export function pickRegionLevel(
+  description: ZarrDescription,
+  region: ZarrRegion,
+  budgetBytes = ZARR_LEVEL_BUDGET_BYTES,
+): { level: number; box: ZarrBox; bytes: number } {
+  let picked: { level: number; box: ZarrBox; bytes: number } | undefined;
+  for (const { level, dims, channelBytes } of description.levels) {
+    const box = regionAtLevel(description, region, level);
+    const voxels = box.dims[0] * box.dims[1] * box.dims[2];
+    const bytes = (voxels * channelBytes) / (dims[0] * dims[1] * dims[2]);
+    picked = { level, box, bytes };
+    if (bytes <= budgetBytes) break;
+  }
+  if (!picked) throw new Error("The store has no resolution levels.");
+  return picked;
+}
