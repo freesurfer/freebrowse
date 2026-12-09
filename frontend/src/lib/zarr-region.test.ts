@@ -4,10 +4,12 @@ import type { ZarrDescription } from "./zarr";
 import {
   boxRegion,
   describeZarrRegion,
+  explodeSpread,
   formatZarrRegion,
   parseZarrRegion,
   pickRegionLevel,
   regionAtLevel,
+  selectZarrBlock,
   type ZarrRegion,
 } from "./zarr-region";
 
@@ -202,5 +204,72 @@ describe("pickRegionLevel", () => {
 
   test("nothing fits: the coarsest level", () => {
     expect(pickRegionLevel(description, WHOLE, MiB).level).toBe(3);
+  });
+});
+
+describe("explodeSpread", () => {
+  test("blocks that touch do not spread", () => {
+    expect(explodeSpread([4, 4, 4], 1)).toBe(1);
+  });
+
+  test("one block on an axis stays where it is", () => {
+    expect(explodeSpread([1, 1, 1], 2.8)).toBe(1);
+  });
+
+  test("the axis with the most blocks reaches furthest", () => {
+    // Two blocks at 1.5: 1.25. Four: (1.5 * 3 + 1) / 4.
+    expect(explodeSpread([2, 2, 2], 1.5)).toBeCloseTo(1.25);
+    expect(explodeSpread([4, 2, 1], 1.5)).toBeCloseTo(1.375);
+  });
+});
+
+describe("selectZarrBlock", () => {
+  test("a block of a whole level loads finer", () => {
+    // The high display corner of a 2x2x2 grid on level 3.
+    expect(
+      selectZarrBlock(
+        description,
+        { level: 3 },
+        { origin: [1022, 128, 128], dims: [1021, 128, 128] },
+      ),
+    ).toEqual({
+      region: [
+        [8173, 16340],
+        [0, 1024],
+        [0, 1024],
+      ],
+      level: 2,
+      box: { origin: [2043, 256, 256], dims: [2042, 256, 256] },
+      spacingUm: description.levels[2].spacingUm,
+      bytes: 2042 * 256 * 256 * 2,
+    });
+  });
+
+  test("a block of a region volume is found from where the region sits", () => {
+    // That region, loaded at level 2; then its low display corner block.
+    const loaded = {
+      level: 2,
+      box: { origin: [2043, 256, 256] as [number, number, number], dims: [2042, 256, 256] as [number, number, number] },
+    };
+    const picked = selectZarrBlock(description, loaded, {
+      origin: [0, 0, 0],
+      dims: [1021, 128, 128],
+    });
+    expect(picked.region).toEqual([
+      [8172, 12256],
+      [512, 1024],
+      [512, 1024],
+    ]);
+    expect(picked.level).toBe(1);
+  });
+
+  test("a block too large to gain a level stays on the one loaded", () => {
+    expect(
+      selectZarrBlock(
+        description,
+        { level: 3 },
+        { origin: [0, 0, 0], dims: [2043, 256, 256] },
+      ).level,
+    ).toBe(3);
   });
 });

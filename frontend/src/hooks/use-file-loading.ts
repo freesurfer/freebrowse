@@ -282,7 +282,7 @@ export function useFileLoading(
               ? { region: loaded.region, box: loaded.box }
               : {}),
           };
-          addZarrVolumes(loaded.volumeIds, origin);
+          addZarrVolumes(loaded.volumeIds, origin, description);
           // Tell the user which level they are looking at, and where the
           // streaming view is (pointless from inside it).
           if (useFreeBrowseStore.getState().appMode === "default") {

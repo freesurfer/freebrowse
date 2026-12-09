@@ -96,6 +96,8 @@ async function resetScene(nv: NiiVue): Promise<void> {
     showUploader: true,
     locationData: null,
     zarrVolumes: {},
+    zarrDescriptions: {},
+    zarrSubset: { ...state.zarrSubset, active: false, block: null },
     zarrStreams: [],
     zarrProgress: null,
     zarrLoadNotices: [],

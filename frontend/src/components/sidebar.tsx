@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { useFreeBrowseStore } from "@/store";
 import {
   FileText,
   Box,
+  Boxes,
   Brain,
   Database,
   Pencil,
@@ -10,6 +12,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useCapabilities } from "@/lib/capabilities";
+import { getFreeBrowseConfig } from "@/lib/deployment-config";
+import { ZARR_SUPPORTED } from "@/lib/zarr";
 import type { NiiVue, NVImage, NVMeshLayer } from "@niivue/niivue";
 import type { FileItem } from "@/components/file-list";
 import NvdTab from "@/components/tabs/nvd-tab";
@@ -19,6 +23,7 @@ import SurfaceDetailsTab from "@/components/tabs/surface-details-tab";
 import DrawingTab from "@/components/tabs/drawing-tab";
 import AiAnnotationTab from "@/components/tabs/ai-annotation-tab";
 import ZarrSettingsTab from "@/components/tabs/zarr-settings-tab";
+import ZarrSubsetTab from "@/components/tabs/zarr-subset-tab";
 import { Sparkles } from "lucide-react";
 
 interface SidebarProps {
@@ -103,6 +108,20 @@ export default function Sidebar(props: SidebarProps) {
   const showAiTab =
     capabilities.ai && !props.serverlessMode && aiEnabled === true;
   const showBackendTabs = capabilities.backendBrowse && !props.serverlessMode;
+  // The subset tab: the default view, with a volume read from a zarr store
+  // in the scene. A block is reloaded through the address, so the app must
+  // be one that reads it.
+  const zarrVolumes = useFreeBrowseStore((s) => s.zarrVolumes);
+  useFreeBrowseStore((s) => s.volumeVersion);
+  const showSubsetTab =
+    ZARR_SUPPORTED &&
+    !zarrMode &&
+    getFreeBrowseConfig().readUrlParams &&
+    props.getVolumes().some((v) => !!v.id && !!zarrVolumes[v.id]);
+  useEffect(() => {
+    if (activeTab === "zarrSubset" && !showSubsetTab)
+      setActiveTab("sceneDetails");
+  }, [activeTab, showSubsetTab, setActiveTab]);
 
   return (
     <aside
@@ -129,6 +148,15 @@ export default function Sidebar(props: SidebarProps) {
               className="data-[state=active]:bg-muted"
             >
               <SlidersHorizontal className="h-4 w-4 mr-2" />
+            </TabsTrigger>
+          )}
+          {showSubsetTab && (
+            <TabsTrigger
+              value="zarrSubset"
+              title="Zarr subset"
+              className="data-[state=active]:bg-muted"
+            >
+              <Boxes className="h-4 w-4 mr-2" />
             </TabsTrigger>
           )}
           {capabilities.surfaces && (
@@ -204,6 +232,12 @@ export default function Sidebar(props: SidebarProps) {
               onDiskCacheChange={props.onZarrDiskCacheChange}
               onReset={props.onZarrSettingsReset}
             />
+          </TabsContent>
+        )}
+
+        {showSubsetTab && (
+          <TabsContent value="zarrSubset" className="flex-1 min-h-0 p-0">
+            <ZarrSubsetTab nvRef={props.nvRef} />
           </TabsContent>
         )}
 

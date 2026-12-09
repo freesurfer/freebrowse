@@ -34,6 +34,18 @@ export interface ZarrLoadNotice extends ZarrVolumeOrigin {
   colormap?: string;
 }
 
+/** The subset tab's block selection on the base volume (session state). */
+export interface ZarrSubsetState {
+  /** The base volume is tiled and exploded, and blocks can be picked. */
+  active: boolean;
+  /** Blocks along display x, y and z. */
+  grid: [number, number, number];
+  /** How far apart the blocks are drawn: 1 is touching. */
+  explode: number;
+  /** The selected block's position in the grid, from 0, or null. */
+  block: [number, number, number] | null;
+}
+
 /** Progress of a load started from a URL (a zarr store or a remote file). */
 export type UrlLoadStatus =
   | { state: "idle" }
@@ -69,12 +81,20 @@ export interface ZarrSlice {
    * removed are harmless and are not pruned.
    */
   zarrVolumes: Record<string, ZarrVolumeOrigin>;
+  /** What is known of each store read into memory, by store URL. */
+  zarrDescriptions: Record<string, ZarrDescription>;
+  zarrSubset: ZarrSubsetState;
   urlLoadStatus: UrlLoadStatus;
   /** Stores read into memory that the user has not been told about yet. */
   zarrLoadNotices: ZarrLoadNotice[];
   /** Preference: do not show the notice. Persisted. */
   skipZarrLoadNotice: boolean;
-  addZarrVolumes: (ids: string[], origin: ZarrVolumeOrigin) => void;
+  addZarrVolumes: (
+    ids: string[],
+    origin: ZarrVolumeOrigin,
+    description?: ZarrDescription,
+  ) => void;
+  setZarrSubset: (patch: Partial<ZarrSubsetState>) => void;
   setUrlLoadStatus: (status: UrlLoadStatus) => void;
   setAppMode: (mode: FreeBrowseMode) => void;
   setZarrStreams: (streams: ZarrStream[]) => void;
@@ -85,21 +105,40 @@ export interface ZarrSlice {
   setSkipZarrLoadNotice: (skip: boolean) => void;
 }
 
+export const DEFAULT_ZARR_SUBSET: ZarrSubsetState = {
+  active: false,
+  grid: [2, 2, 2],
+  explode: 1.5,
+  block: null,
+};
+
 export const createZarrSlice: StateCreator<ZarrSlice> = (set) => ({
   appMode: "default",
   zarrStreams: [],
   zarrProgress: null,
   zarrVolumes: {},
+  zarrDescriptions: {},
+  zarrSubset: DEFAULT_ZARR_SUBSET,
   urlLoadStatus: { state: "idle" },
   zarrLoadNotices: [],
   skipZarrLoadNotice: false,
-  addZarrVolumes: (ids, origin) =>
+  addZarrVolumes: (ids, origin, description) =>
     set((state) => ({
       zarrVolumes: {
         ...state.zarrVolumes,
         ...Object.fromEntries(ids.map((id) => [id, origin])),
       },
+      ...(description
+        ? {
+            zarrDescriptions: {
+              ...state.zarrDescriptions,
+              [origin.url]: description,
+            },
+          }
+        : {}),
     })),
+  setZarrSubset: (patch) =>
+    set((state) => ({ zarrSubset: { ...state.zarrSubset, ...patch } })),
   setUrlLoadStatus: (urlLoadStatus) => set({ urlLoadStatus }),
   setAppMode: (appMode) => set({ appMode }),
   setZarrStreams: (zarrStreams) => set({ zarrStreams }),

@@ -142,3 +142,50 @@ export function pickRegionLevel(
   if (!picked) throw new Error("The store has no resolution levels.");
   return picked;
 }
+
+/**
+ * How far an exploded grid spreads beyond the volume, as a factor on its
+ * longest reach: with `explode` 1.5, two blocks on an axis end up 1.25 times
+ * as wide as they were together. The render is shrunk by this to stay in
+ * frame.
+ */
+export function explodeSpread(grid: Vec3, explode: number): number {
+  return Math.max(...grid.map((n) => (explode * (n - 1) + 1) / n));
+}
+
+/** What picking one block of a loaded zarr volume would load. */
+export interface ZarrBlockSelection {
+  /** The block as a region of the store. */
+  region: ZarrRegion;
+  /** The level that region would load at, and the box it reads. */
+  level: number;
+  box: ZarrBox;
+  spacingUm: Vec3;
+  /** Bytes for one channel. */
+  bytes: number;
+}
+
+/**
+ * A block of a loaded zarr volume as a region of its store, and the level
+ * that region would load at. `loaded` is the level the volume was read at and
+ * where its first voxel sits in that level (absent: the level's own first
+ * voxel); `block` is the block inside the volume, in voxels.
+ */
+export function selectZarrBlock(
+  description: ZarrDescription,
+  loaded: { level: number; box?: ZarrBox },
+  block: ZarrBox,
+  budgetBytes = ZARR_LEVEL_BUDGET_BYTES,
+): ZarrBlockSelection {
+  const offset = loaded.box?.origin ?? [0, 0, 0];
+  const region = boxRegion(description, loaded.level, {
+    origin: block.origin.map((v, a) => v + offset[a]) as Vec3,
+    dims: block.dims,
+  });
+  const picked = pickRegionLevel(description, region, budgetBytes);
+  return {
+    region,
+    ...picked,
+    spacingUm: description.levels[picked.level].spacingUm,
+  };
+}
