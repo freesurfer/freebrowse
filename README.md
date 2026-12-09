@@ -215,10 +215,10 @@ when there is none.
 - **Two streamed stores at most**, a base and one on top, and the one on top
   must have the base's full-resolution voxel grid. Anything else is refused
   with a message.
-- **Units and position.** niivue puts a store's voxel sizes, in µm, into a
-  header that reads as mm, and ignores OME `translation`. A zarr volume
-  therefore does not line up with a NIfTI in mm space, and the chunks of one
-  sample are not placed side by side.
+- **Units and position.** A zarr volume keeps the store's own units (µm for
+  most microscopy) and is placed by its OME `scale` and `translation`. niivue
+  does not convert between units, so a store in µm does not line up with a
+  NIfTI in mm space.
 - **Whole-level loading picks the level for you**: the finest that fits in
   256 MiB per channel. There is no control to choose another.
 - **Saving a scene** leaves volumes read from a zarr store unchecked. Checking
@@ -231,7 +231,7 @@ when there is none.
 FreeBrowse is published to npm as `freebrowse`:
 
 ```bash
-npm install freebrowse @niivue/niivue@1.0.0-rc.146
+npm install freebrowse @niivue/niivue@1.0.0-rc.277
 ```
 
 `@niivue/niivue` is a peer dependency: **you** create the NiiVue instance, FreeBrowse renders

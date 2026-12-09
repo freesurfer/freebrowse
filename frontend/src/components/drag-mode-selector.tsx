@@ -1,6 +1,6 @@
 "use client"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Move, Contrast, Ruler, MousePointer, Crosshair, CircleDot, Square, Maximize2 } from "lucide-react"
+import { Move, Contrast, Ruler, MousePointer, Crosshair, CircleDot, Square, Maximize2, Layers } from "lucide-react"
 import { DRAG_MODE } from '@niivue/niivue'
 
 export type DragMode = keyof typeof DRAG_MODE
@@ -23,7 +23,9 @@ const dragModeConfig: Record<DragMode, { icon: React.FC<{ className?: string }>,
   crosshair: { icon: Crosshair, label: "Crosshair", displayName: "crosshair" },
   windowing: { icon: Contrast, label: "Windowing", displayName: "windowing" },
   // rc.16: a click places the crosshair, a drag past a small threshold pans.
-  crosshairPan: { icon: Move, label: "Crosshair + Pan", displayName: "crosshair/pan" }
+  crosshairPan: { icon: Move, label: "Crosshair + Pan", displayName: "crosshair/pan" },
+  // rc.277: a vertical drag steps through slices like the mouse wheel.
+  slice: { icon: Layers, label: "Slice", displayName: "slice" }
 }
 
 const defaultAvailableModes: DragMode[] = Object.keys(DRAG_MODE).filter(
