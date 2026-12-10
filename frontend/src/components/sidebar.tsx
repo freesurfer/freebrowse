@@ -24,6 +24,7 @@ import DrawingTab from "@/components/tabs/drawing-tab";
 import AiAnnotationTab from "@/components/tabs/ai-annotation-tab";
 import ZarrSettingsTab from "@/components/tabs/zarr-settings-tab";
 import ZarrSubsetTab from "@/components/tabs/zarr-subset-tab";
+import type { ZarrSubsetControls } from "@/hooks/use-zarr-subset";
 import { Sparkles } from "lucide-react";
 
 interface SidebarProps {
@@ -43,6 +44,8 @@ interface SidebarProps {
   onZarrGpuMemoryChange: (bytes: number) => void;
   onZarrDiskCacheChange: (enabled: boolean) => void;
   onZarrSettingsReset: () => void;
+  /** The default view's block selection on the base zarr volume. */
+  zarrSubset: ZarrSubsetControls;
   onAddSurfaceFiles: () => void;
   // Volume operations
   getVolumes: () => NVImage[];
@@ -237,7 +240,7 @@ export default function Sidebar(props: SidebarProps) {
 
         {showSubsetTab && (
           <TabsContent value="zarrSubset" className="flex-1 min-h-0 p-0">
-            <ZarrSubsetTab nvRef={props.nvRef} />
+            <ZarrSubsetTab subset={props.zarrSubset} />
           </TabsContent>
         )}
 

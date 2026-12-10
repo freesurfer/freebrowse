@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@niivue/niivue", () => import("@/__mocks__/niivue"));
@@ -7,9 +8,17 @@ import { NiiVue } from "@/__mocks__/niivue";
 import { useFreeBrowseStore } from "@/store";
 import { DEFAULT_ZARR_SUBSET } from "@/store/zarr-slice";
 import type { ZarrDescription } from "@/lib/zarr";
+import { useZarrSubset } from "@/hooks/use-zarr-subset";
 import ZarrSubsetTab from "./zarr-subset-tab";
 
-type Ref = Parameters<typeof ZarrSubsetTab>[0]["nvRef"];
+type Ref = Parameters<typeof useZarrSubset>[0];
+
+/** The tab as the view mounts it: the selection is the view's, not the tab's. */
+function Tab({ nv, shown = true }: { nv: NiiVue; shown?: boolean }) {
+  const [ref] = useState(() => ({ current: nv }) as unknown as Ref);
+  const subset = useZarrSubset(ref);
+  return shown ? <ZarrSubsetTab subset={subset} /> : null;
+}
 
 /** Levels 2 and 3 of a lightsheet store shrunk a thousandfold, with level 0. */
 const description: ZarrDescription = {
@@ -45,8 +54,8 @@ function setup(level = 1) {
     },
     zarrDescriptions: { [description.url]: description },
   });
-  render(<ZarrSubsetTab nvRef={{ current: nv } as unknown as Ref} />);
-  return nv;
+  const view = render(<Tab nv={nv} />);
+  return { nv, view };
 }
 
 const selection = () =>
@@ -67,7 +76,7 @@ describe("ZarrSubsetTab", () => {
   test("says why when the first layer is not from a zarr store", () => {
     const nv = new NiiVue();
     nv.volumes.push({ id: "nifti", dimsRAS: [3, 8, 8, 8] });
-    render(<ZarrSubsetTab nvRef={{ current: nv } as unknown as Ref} />);
+    render(<Tab nv={nv} />);
     expect(screen.getByRole("note")).toHaveTextContent(
       "Blocks are chosen on the first layer, which must be a volume read from a zarr store.",
     );
@@ -98,6 +107,23 @@ describe("ZarrSubsetTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(selection()).toContain("No block selected.");
+  });
+
+  test("another tab leaves the selection, and the render, as they are", () => {
+    const { nv, view } = setup();
+    switchOn();
+    act(() => useFreeBrowseStore.getState().setZarrSubset({ block: [1, 0, 0] }));
+    view.rerender(<Tab nv={nv} shown={false} />);
+    expect(useFreeBrowseStore.getState().zarrSubset).toMatchObject({
+      active: true,
+      block: [1, 0, 0],
+    });
+    expect(nv.sliceType).toBe(4);
+    expect(nv.volumes[0].chunkPlan).toBeDefined();
+    expect(nv.focusBox).not.toBeNull();
+    view.rerender(<Tab nv={nv} />);
+    expect(screen.getByLabelText("Select a block")).toBeChecked();
+    expect(selection()).toContain("Block 2, 1, 1 of 2 x 2 x 2");
   });
 
   test("a volume already at full resolution says so", () => {

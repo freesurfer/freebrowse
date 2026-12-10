@@ -56,9 +56,15 @@ function outline(nv: NiiVue, brick: VolumeChunkDesc | undefined): void {
  * `vox-block-pick`), and one block is chosen by clicking it or by position.
  *
  * niivue explodes the picture only for a grid on the base volume, so the base
- * must be the one read from a zarr store. Everything is undone on `stop`, on
- * unmount (the tab is left) and when the base volume changes.
+ * must be the one read from a zarr store. Everything is undone on `stop`, and
+ * when the base volume changes or the view unmounts.
+ *
+ * Mounted by the view, not by the tab: the selection stays on while the user
+ * is in another tab (to change the contrast so the blocks can be told apart,
+ * say).
  */
+export type ZarrSubsetControls = ReturnType<typeof useZarrSubset>;
+
 export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
   const subset = useFreeBrowseStore((s) => s.zarrSubset);
   const setSubset = useFreeBrowseStore((s) => s.setZarrSubset);
@@ -218,7 +224,7 @@ export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
     }
   }, [active, baseId, available, stop]);
 
-  // Leaving the tab unmounts the hook.
+  // The view going away (a change of mode) ends it.
   const stopRef = useRef(stop);
   stopRef.current = stop;
   useEffect(() => () => stopRef.current(), []);

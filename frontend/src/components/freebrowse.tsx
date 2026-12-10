@@ -12,6 +12,7 @@ import { useFileLoading } from "@/hooks/use-file-loading";
 import { useZarrStream } from "@/hooks/use-zarr-stream";
 import { useRendering } from "@/hooks/use-rendering";
 import { useDeepZoom } from "@/hooks/use-deep-zoom";
+import { useZarrSubset } from "@/hooks/use-zarr-subset";
 import { useAiCapabilities } from "@/hooks/use-ai-capabilities";
 import { useAiSession } from "@/hooks/use-ai-session";
 import {
@@ -282,6 +283,9 @@ function FreeBrowseView({
   const { setUseWebGpu, setGpuMemory } = useRendering(nvRef, hostInstance);
   // Zarr view: the wheel zooms past niivue's 10x limit.
   useDeepZoom(nvRef);
+  // Default view: block selection for the subset tab. Held here so it stays
+  // on while another tab is open.
+  const zarrSubset = useZarrSubset(nvRef);
 
   // The disk cache writes streamed data to the browser's storage: ask first.
   const handleZarrDiskCacheChange = async (enabled: boolean) => {
@@ -335,6 +339,7 @@ function FreeBrowseView({
             void handleZarrDiskCacheChange(enabled)
           }
           onZarrSettingsReset={handleZarrSettingsReset}
+          zarrSubset={zarrSubset}
           onAddSurfaceFiles={handleAddSurfaceFiles}
           getVolumes={getVolumes}
           onToggleImageVisibility={toggleImageVisibility}

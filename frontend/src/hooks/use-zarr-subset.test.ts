@@ -255,7 +255,7 @@ describe("useZarrSubset", () => {
     expect(nv.showRender).toBe(SHOW_RENDER.NEVER);
   });
 
-  test("leaving the tab (unmount) stops it", () => {
+  test("the view going away (unmount) stops it", () => {
     const { nv } = viewer();
     const { result, unmount } = mount(nv);
     act(() => result.current.start());

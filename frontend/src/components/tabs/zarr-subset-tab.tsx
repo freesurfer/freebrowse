@@ -1,15 +1,15 @@
-import type { NiiVue } from "@niivue/niivue";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { LabeledSliderWithInput } from "@/components/ui/labeled-slider-with-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useZarrSubset } from "@/hooks/use-zarr-subset";
+import type { ZarrSubsetControls } from "@/hooks/use-zarr-subset";
 import { formatBytes } from "@/lib/rendering";
 import { describeZarrRegion, formatZarrRegion } from "@/lib/zarr-region";
 
 interface ZarrSubsetTabProps {
-  nvRef: React.RefObject<NiiVue | null>;
+  /** The view's block selection (`useZarrSubset`), which outlives the tab. */
+  subset: ZarrSubsetControls;
 }
 
 /** Most blocks along one axis. */
@@ -24,8 +24,7 @@ const triple = (values: readonly number[]) =>
  * choose one, and see what loading only that block would give. A smaller
  * part of the store fits in memory at a finer pyramid level.
  */
-export default function ZarrSubsetTab({ nvRef }: ZarrSubsetTabProps) {
-  const subset = useZarrSubset(nvRef);
+export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
   const { available, origin, active, grid, block, selection } = subset;
 
   return (
@@ -62,8 +61,9 @@ export default function ZarrSubsetTab({ nvRef }: ZarrSubsetTabProps) {
             </div>
             <p className="text-xs text-muted-foreground">
               Switches to the Render view and draws the volume as separate
-              blocks. Click a block, or set its position below. The previous
-              view comes back when this is turned off.
+              blocks. Click a block, or set its position below. It stays on
+              in the other tabs; the previous view comes back when this is
+              turned off.
             </p>
           </div>
 
