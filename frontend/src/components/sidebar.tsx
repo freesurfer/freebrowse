@@ -24,7 +24,10 @@ import DrawingTab from "@/components/tabs/drawing-tab";
 import AiAnnotationTab from "@/components/tabs/ai-annotation-tab";
 import ZarrSettingsTab from "@/components/tabs/zarr-settings-tab";
 import ZarrSubsetTab from "@/components/tabs/zarr-subset-tab";
-import type { ZarrSubsetControls } from "@/hooks/use-zarr-subset";
+import {
+  SUBSET_TAB,
+  type ZarrSubsetControls,
+} from "@/hooks/use-zarr-subset";
 import { Sparkles } from "lucide-react";
 
 interface SidebarProps {
@@ -122,7 +125,7 @@ export default function Sidebar(props: SidebarProps) {
     getFreeBrowseConfig().readUrlParams &&
     props.getVolumes().some((v) => !!v.id && !!zarrVolumes[v.id]);
   useEffect(() => {
-    if (activeTab === "zarrSubset" && !showSubsetTab)
+    if (activeTab === SUBSET_TAB && !showSubsetTab)
       setActiveTab("sceneDetails");
   }, [activeTab, showSubsetTab, setActiveTab]);
 
@@ -155,7 +158,7 @@ export default function Sidebar(props: SidebarProps) {
           )}
           {showSubsetTab && (
             <TabsTrigger
-              value="zarrSubset"
+              value={SUBSET_TAB}
               title="Zarr subset"
               className="data-[state=active]:bg-muted"
             >
@@ -239,7 +242,7 @@ export default function Sidebar(props: SidebarProps) {
         )}
 
         {showSubsetTab && (
-          <TabsContent value="zarrSubset" className="flex-1 min-h-0 p-0">
+          <TabsContent value={SUBSET_TAB} className="flex-1 min-h-0 p-0">
             <ZarrSubsetTab subset={props.zarrSubset} />
           </TabsContent>
         )}

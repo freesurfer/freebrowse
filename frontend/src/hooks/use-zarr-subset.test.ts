@@ -8,7 +8,7 @@ import { useFreeBrowseStore } from "@/store";
 import { DEFAULT_ZARR_SUBSET } from "@/store/zarr-slice";
 import type { ZarrDescription } from "@/lib/zarr";
 import type { ViewMode } from "@/store/types";
-import { useZarrSubset } from "./use-zarr-subset";
+import { SUBSET_TAB, useZarrSubset } from "./use-zarr-subset";
 
 type Ref = Parameters<typeof useZarrSubset>[0];
 /** Mount the hook on a viewer. One ref for the mount, as a component holds. */
@@ -83,6 +83,7 @@ beforeEach(() => {
     zarrVolumes: {},
     zarrDescriptions: {},
     viewerOptions: { ...initial.viewerOptions, viewMode: "ACS" },
+    activeTab: SUBSET_TAB,
   });
 });
 afterEach(() => {
@@ -313,6 +314,26 @@ describe("useZarrSubset", () => {
     expect(result.current.active).toBe(false);
     expect(chunkOf(nv).chunkPlan).toBeUndefined();
     expect(nv.sliceType).toBe(0);
+  });
+
+  test("another sidebar tab stops it and keeps the render view", () => {
+    const { nv } = viewer();
+    nv.scaleMultiplier = 0.9;
+    const { result } = mount(nv);
+    act(() => result.current.start());
+    act(() => result.current.setBlock(0, 1));
+    act(() => useFreeBrowseStore.getState().setActiveTab("sceneDetails"));
+    expect(result.current.active).toBe(false);
+    expect(result.current.block).toBeNull();
+    expect(chunkOf(nv).chunkPlan).toBeUndefined();
+    expect(chunkOf(nv).chunkExplode).toBeUndefined();
+    expect(nv.focusBox).toBeNull();
+    expect(nv.scaleMultiplier).toBe(0.9);
+    expect(nv.sliceType).toBe(4); // still the render
+
+    // Coming back and starting again remembers the view as it is now.
+    act(() => useFreeBrowseStore.getState().setActiveTab(SUBSET_TAB));
+    expect(result.current.active).toBe(false);
   });
 
   test("another base volume stops it", () => {

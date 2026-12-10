@@ -62,9 +62,9 @@ export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
             </div>
             <p className="text-xs text-muted-foreground">
               Switches to the Render view and draws the volume as separate
-              blocks. Click a block, or set its position below. It stays on
-              in the other tabs; the previous view comes back when this is
-              turned off.
+              blocks. Click a block, or choose one with the Block Picker below. Turning
+              this off brings the previous view back; leaving this tab turns
+              it off and keeps the view.
             </p>
           </div>
 
@@ -88,8 +88,8 @@ export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
               )}
               {active && !selection && (
                 <p className="text-muted-foreground">
-                  No block selected. Click one in the render, or set its
-                  position.
+                  No block selected. Click one in the render, or use the Block
+                  Picker.
                 </p>
               )}
               {selection && origin && (
@@ -140,7 +140,7 @@ export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-medium">Blocks</h3>
+            <h3 className="text-sm font-medium">Block Subdivision</h3>
             {AXES.map((axis, a) => (
               <LabeledSliderWithInput
                 key={axis}
@@ -167,7 +167,7 @@ export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-medium">Block position</h3>
+            <h3 className="text-sm font-medium">Block Picker</h3>
             {AXES.map((axis, a) => (
               <LabeledSliderWithInput
                 key={axis}

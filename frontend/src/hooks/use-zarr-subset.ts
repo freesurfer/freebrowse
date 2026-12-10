@@ -18,6 +18,9 @@ const OUTLINE = { color: [1, 0.83, 0.28, 1], thickness: 2 };
 /** A press that moves further than this before release is a rotate, not a pick. */
 const CLICK_SLOP_PX = 4;
 
+/** The sidebar tab the selection belongs to. */
+export const SUBSET_TAB = "zarrSubset";
+
 /** View modes that show the 3D render, where the blocks are drawn apart. */
 const hasRender = (mode: ViewMode) => mode === "render" || mode === "ACSR";
 
@@ -62,9 +65,9 @@ function outline(nv: NiiVue, brick: VolumeChunkDesc | undefined): void {
  * must be the one read from a zarr store. Everything is undone on `stop`, and
  * when the base volume changes or the view unmounts.
  *
- * Mounted by the view, not by the tab: the selection stays on while the user
- * is in another tab (to change the contrast so the blocks can be told apart,
- * say).
+ * Mounted by the view, not by the tab, so that leaving the tab can end the
+ * selection without putting the previous view back: the user stays in the
+ * render (to change the contrast so the blocks can be told apart, say).
  */
 export type ZarrSubsetControls = ReturnType<typeof useZarrSubset>;
 
@@ -72,6 +75,7 @@ export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
   const subset = useFreeBrowseStore((s) => s.zarrSubset);
   const setSubset = useFreeBrowseStore((s) => s.setZarrSubset);
   const viewMode = useFreeBrowseStore((s) => s.viewerOptions.viewMode);
+  const onTab = useFreeBrowseStore((s) => s.activeTab === SUBSET_TAB);
   // Re-read the scene when volumes come and go.
   useFreeBrowseStore((s) => s.volumeVersion);
   const zarrVolumes = useFreeBrowseStore((s) => s.zarrVolumes);
@@ -213,6 +217,14 @@ export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
       stop();
     }
   }, [active, viewMode, stop]);
+
+  // Another sidebar tab ends the selection too, and leaves the view where it
+  // is: the blocks close up, the render stays.
+  useEffect(() => {
+    if (!active || onTab || !restore.current) return;
+    restore.current.viewMode = null;
+    stop();
+  }, [active, onTab, stop]);
 
   // The grid lives on the base volume: when that is another volume (removed,
   // reordered) or no longer a readable store, there is nothing to select on.

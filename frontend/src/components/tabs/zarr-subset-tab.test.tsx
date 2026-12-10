@@ -8,16 +8,15 @@ import { NiiVue } from "@/__mocks__/niivue";
 import { useFreeBrowseStore } from "@/store";
 import { DEFAULT_ZARR_SUBSET } from "@/store/zarr-slice";
 import type { ZarrDescription } from "@/lib/zarr";
-import { useZarrSubset } from "@/hooks/use-zarr-subset";
+import { SUBSET_TAB, useZarrSubset } from "@/hooks/use-zarr-subset";
 import ZarrSubsetTab from "./zarr-subset-tab";
 
 type Ref = Parameters<typeof useZarrSubset>[0];
 
 /** The tab as the view mounts it: the selection is the view's, not the tab's. */
-function Tab({ nv, shown = true }: { nv: NiiVue; shown?: boolean }) {
+function Tab({ nv }: { nv: NiiVue }) {
   const [ref] = useState(() => ({ current: nv }) as unknown as Ref);
-  const subset = useZarrSubset(ref);
-  return shown ? <ZarrSubsetTab subset={subset} /> : null;
+  return <ZarrSubsetTab subset={useZarrSubset(ref)} />;
 }
 
 /** Levels 2 and 3 of a lightsheet store shrunk a thousandfold, with level 0. */
@@ -54,8 +53,8 @@ function setup(level = 1) {
     },
     zarrDescriptions: { [description.url]: description },
   });
-  const view = render(<Tab nv={nv} />);
-  return { nv, view };
+  render(<Tab nv={nv} />);
+  return nv;
 }
 
 const selection = () =>
@@ -69,6 +68,7 @@ beforeEach(() => {
     zarrVolumes: {},
     zarrDescriptions: {},
     viewerOptions: { ...initial.viewerOptions, viewMode: "ACS" },
+    activeTab: SUBSET_TAB,
   });
 });
 
@@ -129,23 +129,6 @@ describe("ZarrSubsetTab", () => {
     // This window is left as it is.
     expect(useFreeBrowseStore.getState().zarrSubset.active).toBe(true);
     open.mockRestore();
-  });
-
-  test("another tab leaves the selection, and the render, as they are", () => {
-    const { nv, view } = setup();
-    switchOn();
-    act(() => useFreeBrowseStore.getState().setZarrSubset({ block: [1, 0, 0] }));
-    view.rerender(<Tab nv={nv} shown={false} />);
-    expect(useFreeBrowseStore.getState().zarrSubset).toMatchObject({
-      active: true,
-      block: [1, 0, 0],
-    });
-    expect(nv.sliceType).toBe(4);
-    expect(nv.volumes[0].chunkPlan).toBeDefined();
-    expect(nv.focusBox).not.toBeNull();
-    view.rerender(<Tab nv={nv} />);
-    expect(screen.getByLabelText("Select a block")).toBeChecked();
-    expect(selection()).toContain("Block 2, 1, 1 of 2 x 2 x 2");
   });
 
   test("a volume already at full resolution says so", () => {
