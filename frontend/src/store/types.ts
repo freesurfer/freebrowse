@@ -64,6 +64,8 @@ export type SaveVolumeState = {
   url: string;
   /** Set for a volume read from a zarr store: the pyramid level in memory. */
   zarrLevel?: number;
+  /** The part of the store in memory, when that is not the whole level. */
+  zarrRegion?: string;
 };
 
 /**

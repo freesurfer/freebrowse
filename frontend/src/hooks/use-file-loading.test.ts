@@ -93,7 +93,13 @@ describe("useFileLoading — zarr stores", () => {
       .mockReset()
       .mockImplementation(async (nv: NiiVue) => {
         await nv.addVolume({ url: "file", name: "a" });
-        return { description, level: 1, volumeIds: [nv.volumes.at(-1)?.id] };
+        return {
+          description,
+          level: 1,
+          box: { origin: [0, 0, 0], dims: [32, 32, 16] },
+          region: null,
+          volumeIds: [nv.volumes.at(-1)?.id],
+        };
       });
   });
 
@@ -108,6 +114,7 @@ describe("useFileLoading — zarr stores", () => {
     expect(zarr.loadZarrLevel).toHaveBeenCalledWith(nv, "https://host/a.zarr", {
       zarrVersion: undefined,
       colormap: undefined,
+      region: undefined,
     });
     const state = useFreeBrowseStore.getState();
     expect(state.zarrVolumes[nv.volumes[0].id as string]).toEqual({
@@ -334,7 +341,13 @@ describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
         // Slower than a plain volume, to show the order is still the URL's.
         await new Promise((resolve) => setTimeout(resolve, 20));
         await nv.addVolume({ url: "file", name: `zarr:${url}` });
-        return { description, level: 0, volumeIds: [nv.volumes.at(-1)?.id] };
+        return {
+          description,
+          level: 0,
+          box: { origin: [0, 0, 0], dims: [8, 8, 8] },
+          region: null,
+          volumeIds: [nv.volumes.at(-1)?.id],
+        };
       });
   });
 
@@ -407,9 +420,84 @@ describe("useFileLoading — ?vol= and ?zarr= parameters", () => {
     expect(zarr.loadZarrLevel).toHaveBeenCalledWith(
       expect.anything(),
       "https://host/store/",
-      { zarrVersion: undefined, colormap: "Hot" },
+      { zarrVersion: undefined, colormap: "Hot", region: undefined },
     );
     expect(nv.volumes[1].colormap).toBe("Cool");
+  });
+
+  test("region= cuts the zarr store written before it", async () => {
+    zarr.loadZarrLevel.mockImplementation(
+      async (nv: NiiVue, _url: string, options: { region?: unknown }) => {
+        await nv.addVolume({ url: "file", name: "zarr" });
+        return {
+          description,
+          level: 0,
+          box: { origin: [0, 4, 0], dims: [4, 4, 8] },
+          region: options.region ?? null,
+          volumeIds: [nv.volumes.at(-1)?.id],
+        };
+      },
+    );
+    const nv = mountWith(
+      "?zarr=https://host/store/&region=0:4,0:4,0:8&cmap=hot&zarr=https://host/other/",
+    );
+    await waitFor(() => expect(nv.volumes).toHaveLength(2));
+    expect(zarr.loadZarrLevel).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      "https://host/store/",
+      {
+        zarrVersion: undefined,
+        colormap: "Hot",
+        region: [
+          [0, 4],
+          [0, 4],
+          [0, 8],
+        ],
+      },
+    );
+    expect(zarr.loadZarrLevel).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      "https://host/other/",
+      { zarrVersion: undefined, colormap: undefined, region: undefined },
+    );
+    const { zarrVolumes, zarrLoadNotices } = useFreeBrowseStore.getState();
+    expect(zarrVolumes[nv.volumes[0].id as string]).toMatchObject({
+      region: [
+        [0, 4],
+        [0, 4],
+        [0, 8],
+      ],
+      box: { origin: [0, 4, 0], dims: [4, 4, 8] },
+    });
+    expect(zarrVolumes[nv.volumes[1].id as string]).not.toHaveProperty("region");
+    expect(zarrLoadNotices[0]).toMatchObject({ dims: [4, 4, 8] });
+  });
+
+  test("a region= that cannot be read fails that store, with the reason", async () => {
+    const nv = mountWith("?zarr=https://host/store/&region=0-4,0-4,0-8");
+    await waitFor(() =>
+      expect(useFreeBrowseStore.getState().urlLoadStatus).toEqual({
+        state: "error",
+        url: "https://host/store/",
+        message:
+          'Cannot read the region "0-4,0-4,0-8": write it as x0:x1,y0:y1,z0:z1 in level 0 voxels.',
+      }),
+    );
+    expect(zarr.loadZarrLevel).not.toHaveBeenCalled();
+    expect(nv.volumes).toHaveLength(0);
+  });
+
+  test("region= on a volume file is refused", async () => {
+    const nv = mountWith("?vol=https://host/a.nii.gz&region=0:4,0:4,0:8");
+    await waitFor(() =>
+      expect(useFreeBrowseStore.getState().urlLoadStatus).toMatchObject({
+        state: "error",
+        message: "region= applies to a zarr store, not a volume file.",
+      }),
+    );
+    expect(nv.volumes).toHaveLength(0);
   });
 
   test("an unknown cmap loads with the default and says so", async () => {

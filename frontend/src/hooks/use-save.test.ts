@@ -154,4 +154,36 @@ describe("useSave — opening the dialog", () => {
       { enabled: false, isExternal: true, url: "remote" },
     ]);
   });
+
+  test("a region of a store also carries which part it is", async () => {
+    const nv = nvWithVolume();
+    nv.volumes.push({ id: "vol-1", name: "stain", url: new File([], "stain.nii") as unknown as string });
+    useFreeBrowseStore.setState({
+      zarrVolumes: {
+        "vol-1": {
+          url: "https://host/a.zarr",
+          level: 2,
+          levelCount: 7,
+          spacingUm: [1, 1, 1],
+          region: [
+            [0, 8174],
+            [1024, 2048],
+            [1024, 2048],
+          ],
+          box: { origin: [0, 0, 0], dims: [2044, 256, 256] },
+        },
+      },
+    });
+    const { result } = renderHook(() => useSave(refOf(nv)));
+    await act(async () => {
+      await result.current.handleSaveScene(true);
+    });
+    expect(useFreeBrowseStore.getState().saveState.volumes[1]).toEqual({
+      enabled: false,
+      isExternal: true,
+      url: "stain",
+      zarrLevel: 2,
+      zarrRegion: "x 0:8174, y 1024:2048, z 1024:2048",
+    });
+  });
 });

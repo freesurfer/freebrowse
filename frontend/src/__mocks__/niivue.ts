@@ -108,6 +108,59 @@ export class NiiVue extends EventTarget {
     return null;
   }
 
+  // --- block grid on an in-memory volume (the default view's subset tab) ---
+  focusBox: unknown = null;
+  /** What the next `pickExplodedBlock` returns; tests set it. */
+  nextBlockPick: { volumeIndex: number; chunkIndex: number } | null = null;
+
+  /** Tile a volume as niivue's `chunkVolumeGrid` does: ceil stride, x fastest. */
+  async setVolumeChunkGrid(
+    index: number,
+    gridDims: [number, number, number] | null,
+  ): Promise<void> {
+    const volume = this.volumes[index];
+    if (!volume) throw new Error(`No volume at index ${index}`);
+    if (gridDims === null) {
+      delete volume.chunkPlan;
+      delete volume.chunkExplode;
+      return;
+    }
+    const dims = (volume.dimsRAS as number[]).slice(1, 4);
+    const stride = dims.map((n, a) => Math.ceil(n / gridDims[a]));
+    const chunks = [];
+    for (let z = 0; z < gridDims[2]; z++)
+      for (let y = 0; y < gridDims[1]; y++)
+        for (let x = 0; x < gridDims[0]; x++) {
+          const gridIndex = [x, y, z];
+          const voxelOrigin = gridIndex.map((g, a) => g * stride[a]);
+          chunks.push({
+            gridIndex,
+            voxelOrigin,
+            voxelDims: voxelOrigin.map((o, a) => Math.min(stride[a], dims[a] - o)),
+          });
+        }
+    volume.chunkPlan = { gridDims: [...gridDims], chunks };
+  }
+
+  setVolumeChunkExplode(index: number, explode: unknown): void {
+    const volume = this.volumes[index];
+    if (!volume) throw new Error(`No volume at index ${index}`);
+    if (explode === null) delete volume.chunkExplode;
+    else volume.chunkExplode = explode;
+  }
+
+  pickExplodedBlock(): { volumeIndex: number; chunkIndex: number } | null {
+    return this.nextBlockPick;
+  }
+
+  /** A unit box around the point, corner 0 the low one and corner 7 the high. */
+  chunkBrickCornersAt(mm: ArrayLike<number>): number[][] | null {
+    if (!this.volumes[0]?.chunkPlan) return null;
+    return Array.from({ length: 8 }, (_, c) =>
+      [0, 1, 2].map((a) => mm[a] + ((c >> a) & 1 ? 1 : -1)),
+    );
+  }
+
   constructor(opts?: Record<string, unknown>) {
     super();
     void opts;

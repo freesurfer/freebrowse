@@ -65,6 +65,32 @@ describe("ZarrLoadedDialog", () => {
     );
   });
 
+  test("a region: which part, and that finer levels are too large for it", () => {
+    useFreeBrowseStore.getState().addZarrLoadNotice(
+      notice({
+        level: 2,
+        dims: [256, 256, 2044],
+        region: [
+          [0, 8174],
+          [1024, 2048],
+          [1024, 2048],
+        ],
+      }),
+    );
+    render(<ZarrLoadedDialog />);
+    const text = screen.getByText(/Level 2 was loaded/).textContent;
+    expect(text).toContain(
+      "Level 2 was loaded for the region x 0:8174, y 1024:2048, z 1024:2048 (256 x 256 x 2044 voxels",
+    );
+    expect(text).toContain("2 finer levels that are too large to load for this region");
+    expect(screen.getByText(/or a region of one/)).toBeInTheDocument();
+    // The streaming viewer still opens the whole store.
+    expect(screen.getByRole("link", { name: LINK })).toHaveAttribute(
+      "href",
+      "#/zarr?zarr=https%3A%2F%2Fhost%2Fa.zarr",
+    );
+  });
+
   test("the finest level says so, and still links to the streaming viewer", () => {
     useFreeBrowseStore
       .getState()

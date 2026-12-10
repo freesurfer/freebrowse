@@ -11,13 +11,24 @@
  * The niivue extension is imported lazily so zarrita stays out of the main
  * bundle until a store is actually opened.
  */
+import { channelVolumeFile } from "@niivue/niivue";
 import type {
   ChunkedVolumeOptions,
   NiiVue,
   NVChunkedVolume,
+  TypedVoxelArray,
 } from "@niivue/niivue";
 import type { OmeZarrSource } from "@niivue/nv-ext-tile/zarr";
 import type { ZarrViewStore } from "@/lib/deployment-config";
+import {
+  boxRegion,
+  pickRegionLevel,
+  regionAtLevel,
+  type Vec3,
+  type ZarrBox,
+  type ZarrDisplayAxis,
+  type ZarrRegion,
+} from "@/lib/zarr-region";
 
 /**
  * Whether this build includes OME-Zarr support. The single-file build is made
@@ -60,6 +71,11 @@ export interface ZarrDescription {
   defaultLevel: number;
   /** The store's zarr format, when its OME-NGFF version states it. */
   zarrVersion?: 2 | 3;
+  /**
+   * The store axis behind display x, y and z. Absent when niivue cannot read
+   * the store by region, which rules out {@link ZarrRegion} loads.
+   */
+  displayAxes?: ZarrDisplayAxis[];
 }
 
 export interface LoadZarrLevelOptions {
@@ -70,6 +86,11 @@ export interface LoadZarrLevelOptions {
   timepoint?: number;
   /** Per-channel budget for the automatic level pick. Default 256 MiB. */
   levelBudgetBytes?: number;
+  /**
+   * Read only this part of the store. The automatic level pick then budgets
+   * the region, not the level, so a smaller region loads at a finer level.
+   */
+  region?: ZarrRegion;
   /** The store's format when already known (see {@link probeZarr}). */
   zarrVersion?: 2 | 3;
   /** Colormap for every loaded channel, instead of the store's own colours. */
@@ -80,6 +101,13 @@ export interface LoadedZarrLevel {
   description: ZarrDescription;
   /** The level that was read. */
   level: number;
+  /** The voxels that were read, in that level's display grid. */
+  box: ZarrBox;
+  /**
+   * For a region load, the region those voxels cover: the one asked for,
+   * widened to whole voxels of the level read. Null for a whole level.
+   */
+  region: ZarrRegion | null;
   /** Ids of the volumes added to the scene, one per channel. */
   volumeIds: string[];
 }
@@ -174,6 +202,7 @@ function describe(
   source: OmeZarrSource,
   channels: string[],
   defaultLevel: number,
+  displayAxes: ZarrDisplayAxis[] | undefined,
 ): ZarrDescription {
   return {
     url,
@@ -189,7 +218,31 @@ function describe(
     timepoints: source.timepointCount,
     defaultLevel,
     zarrVersion: zarrVersionOf(source),
+    displayAxes,
   };
+}
+
+/**
+ * The store axis behind each display axis, from niivue's region reader for
+ * the store; undefined when it has none (2D data, an unsupported layout).
+ */
+function displayAxesOf(
+  zarr: typeof import("@niivue/nv-ext-tile/zarr"),
+  source: OmeZarrSource,
+): ZarrDisplayAxis[] | undefined {
+  try {
+    const chunked = zarr.omeZarrChunkedSource(source);
+    const stored = [source.order.x, source.order.y, source.order.z];
+    const axes = [chunked.order.x, chunked.order.y, chunked.order.z].map(
+      (dimension, a) => ({
+        axis: stored.indexOf(dimension),
+        flip: !!chunked.flip[a],
+      }),
+    );
+    return axes.every(({ axis }) => axis >= 0) ? axes : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -243,8 +296,107 @@ async function openZarr(
   return {
     zarr,
     source,
-    description: describe(resolved, source, channels, defaultLevel),
+    description: describe(
+      resolved,
+      source,
+      channels,
+      defaultLevel,
+      displayAxesOf(zarr, source),
+    ),
   };
+}
+
+/** The typed array behind each NIfTI datatype a region can be read as. */
+const VOXEL_ARRAYS: Record<
+  number,
+  { new (buffer: ArrayBufferLike, offset: number, length: number): TypedVoxelArray; BYTES_PER_ELEMENT: number }
+> = {
+  2: Uint8Array,
+  4: Int16Array,
+  8: Int32Array,
+  16: Float32Array,
+  64: Float64Array,
+  256: Int8Array,
+  512: Uint16Array,
+  768: Uint32Array,
+};
+
+/**
+ * Voxel-to-world matrix (flat, row-major) of a box of one level, from the
+ * store's level 0 matrix: a level's voxel is `scale` level 0 voxels wide and
+ * the two grids share their outer faces, as in niivue's whole-level loader.
+ */
+function boxAffine(level0: number[], scale: Vec3, origin: Vec3): number[] {
+  const affine = [...level0];
+  for (let row = 0; row < 3; row++) {
+    for (let a = 0; a < 3; a++) {
+      const centre = (origin[a] + 0.5) * scale[a] - 0.5;
+      affine[row * 4 + 3] += level0[row * 4 + a] * centre;
+      affine[row * 4 + a] = level0[row * 4 + a] * scale[a];
+    }
+  }
+  return affine;
+}
+
+/** Read one box of one level and add it to the scene, a volume per channel. */
+async function addZarrBox(
+  nv: NiiVue,
+  zarr: typeof import("@niivue/nv-ext-tile/zarr"),
+  source: OmeZarrSource,
+  request: {
+    level: number;
+    box: ZarrBox;
+    channels: number[];
+    timepoint?: number;
+    names: string[];
+    colormap?: string;
+  },
+): Promise<void> {
+  const { level, box, channels, timepoint, names, colormap } = request;
+  for (const [i, channel] of channels.entries()) {
+    const chunked = zarr.omeZarrChunkedSource(source, { channel, timepoint });
+    const Voxels = VOXEL_ARRAYS[chunked.datatypeCode];
+    if (!Voxels)
+      throw new Error("A region of this store's data type cannot be loaded.");
+    const bytes = await chunked.fetchChunk({
+      levelIndex: level,
+      texOrigin: box.origin,
+      texDims: box.dims,
+      bytesPerVoxel: Voxels.BYTES_PER_ELEMENT,
+    });
+    // A view where the bytes allow it: a copy would double a 256 MiB read.
+    const aligned =
+      bytes.byteOffset % Voxels.BYTES_PER_ELEMENT === 0 ? bytes : bytes.slice();
+    const voxels = new Voxels(
+      aligned.buffer,
+      aligned.byteOffset,
+      aligned.byteLength / Voxels.BYTES_PER_ELEMENT,
+    );
+    const finest = chunked.levels[0];
+    const scale = finest.shape.map(
+      (n, a) => n / chunked.levels[level].shape[a],
+    ) as Vec3;
+    const file = channelVolumeFile(
+      box.dims,
+      finest.spacing.map((s, a) => s * scale[a]) as Vec3,
+      chunked.datatypeCode,
+      voxels,
+      names[i],
+      chunked.affine && boxAffine(chunked.affine, scale, box.origin),
+      chunked.xyztUnits,
+    );
+    // The colour and window the whole-level loader gives this channel.
+    const display = zarr.omeZarrChannelOptions(source, channel, channels);
+    await nv.addVolume({
+      url: file,
+      name: names[i],
+      colormap: colormap ?? display.colormap,
+      ...(display.calMin !== undefined && display.calMax !== undefined
+        ? { calMin: display.calMin, calMax: display.calMax }
+        : {}),
+      visible: display.visible,
+    });
+  }
 }
 
 /**
@@ -260,43 +412,70 @@ export async function describeZarr(
 }
 
 /**
- * Load one whole pyramid level into memory and ADD it to the scene, one
- * volume per channel. Existing volumes are kept (`nv.loadVolumes` would
- * replace them).
+ * Load one pyramid level into memory, whole or cut to `options.region`, and
+ * ADD it to the scene, one volume per channel. Existing volumes are kept
+ * (`nv.loadVolumes` would replace them).
  */
 export async function loadZarrLevel(
   nv: NiiVue,
   url: string,
   options: LoadZarrLevelOptions = {},
 ): Promise<LoadedZarrLevel> {
-  const { zarrVersion, colormap, ...readOptions } = options;
+  const { zarrVersion, colormap, region, ...readOptions } = options;
   const { zarr, source, description } = await openZarr(
     url,
     options.levelBudgetBytes,
     zarrVersion,
   );
-  const level = options.level ?? description.defaultLevel;
-  const volumes = await zarr.omeZarrVolumesFrom(source, {
-    ...readOptions,
-    level,
-  });
-
   const label = storeLabel(description.url, source);
   const channels =
     options.channels ?? description.channels.map((_, index) => index);
+  const names = channels.map((channel) =>
+    volumeName(label, description.channels, channel),
+  );
   const before = new Set(nv.volumes.map((v) => v.id));
-  for (const [i, volume] of volumes.entries()) {
-    await nv.addVolume({
-      ...volume,
-      name: volumeName(label, description.channels, channels[i]),
-      ...(colormap ? { colormap } : {}),
+
+  let level: number;
+  let box: ZarrBox;
+  if (region) {
+    level =
+      options.level ??
+      pickRegionLevel(description, region, options.levelBudgetBytes).level;
+    box = regionAtLevel(description, region, level);
+    await addZarrBox(nv, zarr, source, {
+      level,
+      box,
+      channels,
+      timepoint: options.timepoint,
+      names,
+      colormap,
     });
+  } else {
+    level = options.level ?? description.defaultLevel;
+    box = { origin: [0, 0, 0], dims: description.levels[level].dims };
+    const volumes = await zarr.omeZarrVolumesFrom(source, {
+      ...readOptions,
+      level,
+    });
+    for (const [i, volume] of volumes.entries()) {
+      await nv.addVolume({
+        ...volume,
+        name: names[i],
+        ...(colormap ? { colormap } : {}),
+      });
+    }
   }
   const volumeIds = nv.volumes
     .map((v) => v.id)
     .filter((id): id is string => !!id && !before.has(id));
 
-  return { description, level, volumeIds };
+  return {
+    description,
+    level,
+    box,
+    region: region ? boxRegion(description, level, box) : null,
+    volumeIds,
+  };
 }
 
 export interface StreamZarrOptions {

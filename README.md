@@ -85,7 +85,7 @@ and v3) over HTTP, in two ways:
 | --- | --- | --- |
 | Address | `/` | `/zarr` with a backend, `#/zarr` in a serverless build |
 | What is read | One whole pyramid level, into memory | Bricks from several levels, as the view needs them |
-| Resolution | The finest level that fits in 256 MiB per channel | Up to full resolution around the crosshair |
+| Resolution | The finest level that fits in 256 MiB per channel, for the whole store or for [a part of it](#loading-part-of-a-store) | Up to full resolution around the crosshair |
 | Store size | Any, but a large store is shown at a coarse level | Any |
 | Channels | One layer per channel | One channel at a time, chosen in the sidebar |
 | Editing | An ordinary volume: drawing, voxel values, overlays, save | View only |
@@ -119,6 +119,47 @@ dialog off; **Settings → Confirmations** turns it back on.
 - A static host also answers `<base>/zarr/?zarr=<store URL>`, which forwards
   to the `#/zarr` address.
 
+### Loading part of a store
+
+A large store loads whole only at a coarse level. A smaller part of it fits in
+the same 256 MiB at a finer level, so the default view can reload just one
+block of a volume, and do so again on the result until it reaches the store's
+full resolution. On the lightsheet stores used for testing, halving the volume
+along every axis gains one level: three reloads go from level 3 to level 0.
+
+When the first layer was read from a zarr store, the sidebar has a **Zarr
+Subset** tab:
+
+1. Tick **Select a block**. The view switches to Render and draws the volume
+   as separate blocks.
+2. Under **Block Subdivision**, set how many blocks there are along each axis
+   with **Blocks X / Y / Z** (1 to 8), and how far apart they are drawn with
+   **Explode**.
+3. Choose a block by clicking it, or under **Block Picker** with
+   **Position X / Y / Z**. It is
+   outlined, and the tab says which part of the store it is, which level it
+   would load at, and how much finer that is than the level shown now.
+4. Press **Load this block**. The block opens in a new window, as an ordinary
+   volume; the first window is left as it is.
+
+The new window's address describes the block completely (see `region=` under
+[URL parameters](#url-parameters)), so it can be bookmarked, shared, or
+written by hand.
+
+- Other zarr stores in the scene that are on the same full-resolution voxel
+  grid, such as a second stain, are reloaded with the same block and the
+  colormap they are shown in. Other layers are left out, and the tab names
+  them.
+- Unticking **Select a block** brings the previous view back. Opening another
+  sidebar tab also turns it off, but keeps the Render view, so the contrast
+  can be changed there to tell the blocks apart before coming back. Choosing
+  a view without the 3D render turns it off as well.
+- A block can only be clicked where it has visible voxels. A dark or hidden
+  block is reached with the Block Picker.
+- The blocks are cut from the first layer. If that is not a volume from a
+  zarr store, the tab says so; move a zarr volume to the bottom of the layer
+  list, or load the store on its own.
+
 ### URL parameters
 
 | Parameter | View | Meaning |
@@ -126,6 +167,7 @@ dialog off; **Settings → Confirmations** turns it back on.
 | `vol=<url>` | Default | A volume file (NIfTI, MGZ, ...). A URL whose path has a `.zarr` segment is opened as a zarr store. |
 | `zarr=<url>` | Both | A zarr store, whatever its URL looks like. |
 | `cmap=<name>` | Both | The colormap of the `vol=` or `zarr=` written just before it, by niivue's name in any case (`gold`, `hot`, `freesurfer`). For a store with several channels it applies to every channel. An unknown name loads with the default colormap and shows a message. |
+| `region=<x0:x1,y0:y1,z0:z1>` | Default | Load only this part of the `zarr=` written just before it, at the finest level at which the part fits in 256 MiB per channel. The ranges are voxel indices at level 0 (full resolution) along the store's own x, y and z axes, end not included: what `level0[..., z0:z1, y0:y1, x0:x1]` reads in Python. They are not the voxel coordinates in the FreeBrowse footer, which shows a store turned to its anatomical orientation. A range that runs past the store is cut to it. |
 | `filename=<name>` | Default | The name of the volume written just before it. niivue picks a file's reader from the extension, so use it when the URL does not end in one. |
 | `nvd=<url>` | Default | A [NiiVue document](#niivue-documents-nvd). |
 
@@ -136,6 +178,9 @@ its own.
 ```
 # One store, whole level, in Gold
 https://freesurfer.github.io/freebrowse/?zarr=https://dandiarchive.s3.amazonaws.com/zarr/427771c5-9047-4d99-bc48-a26ea3e1e56d/&cmap=gold
+
+# An eighth of that store, which loads one level finer
+https://freesurfer.github.io/freebrowse/?zarr=https://dandiarchive.s3.amazonaws.com/zarr/427771c5-9047-4d99-bc48-a26ea3e1e56d/&region=0:8174,0:1024,1024:2048&cmap=gold
 
 # The same store streamed, with a second stain on top in Hot
 https://freesurfer.github.io/freebrowse/#/zarr?zarr=https://dandiarchive.s3.amazonaws.com/zarr/427771c5-9047-4d99-bc48-a26ea3e1e56d/&cmap=gold&zarr=https://dandiarchive.s3.amazonaws.com/zarr/15662576-2df1-4035-a37e-b9f74fd5cb5b/&cmap=hot
@@ -215,14 +260,23 @@ when there is none.
 - **Two streamed stores at most**, a base and one on top, and the one on top
   must have the base's full-resolution voxel grid. Anything else is refused
   with a message.
-- **Units and position.** niivue puts a store's voxel sizes, in µm, into a
-  header that reads as mm, and ignores OME `translation`. A zarr volume
-  therefore does not line up with a NIfTI in mm space, and the chunks of one
-  sample are not placed side by side.
-- **Whole-level loading picks the level for you**: the finest that fits in
-  256 MiB per channel. There is no control to choose another.
+- **Units and position.** A zarr volume keeps the store's own units (µm for
+  most microscopy) and is placed by its OME `scale` and `translation`. niivue
+  does not convert between units, so a store in µm does not line up with a
+  NIfTI in mm space.
+- **The default view picks the level for you**: the finest at which the
+  store, or the part asked for, fits in 256 MiB per channel. There is no
+  control to choose another.
+- **A part of a store is loaded in whole voxels** of the level it is read at,
+  so it can be up to one voxel of that level larger on each side than the
+  region asked for. The layer list shows the region that was loaded.
+- **"Load this block" carries the stores and their colormaps**, not contrast
+  settings, drawings, or layers that are not zarr stores on the same grid.
+- **The Zarr Subset tab needs the app to read its address**, since a block is
+  reloaded through it. An embedding host only gets the tab with
+  `readUrlParams` on.
 - **Saving a scene** leaves volumes read from a zarr store unchecked. Checking
-  one embeds the level that was loaded, not the store.
+  one embeds the voxels that were loaded, not the store.
 - **Channel colours** come from the store's `omero` metadata. A store without
   it gets niivue's default channel colours (green first), not gray.
 
@@ -231,7 +285,7 @@ when there is none.
 FreeBrowse is published to npm as `freebrowse`:
 
 ```bash
-npm install freebrowse @niivue/niivue@1.0.0-rc.146
+npm install freebrowse @niivue/niivue@1.0.0-rc.277
 ```
 
 `@niivue/niivue` is a peer dependency: **you** create the NiiVue instance, FreeBrowse renders
@@ -270,7 +324,7 @@ configureFreeBrowse({ backend: null });   // once, before the first render
 | `nv` | created for you | Your NiiVue instance. When given, FreeBrowse seeds its UI from the instance's settings and never pushes its own defaults onto it. |
 | `backend` | `null` | `{ dataUrl, aiUrl }` of a FreeBrowse backend. `null` hides Save-to-server, the Data/NVD tabs and AI. |
 | `persist` | `"freebrowse-user-settings"` | localStorage key for user preferences, or `false` to keep them in memory. |
-| `readUrlParams` | `false` | Honour `?nvd=` / `?vol=` / `?zarr=` on the host page URL. |
+| `readUrlParams` | `false` | Honour `?nvd=` / `?vol=` / `?zarr=` (with `cmap=`, `region=`, `filename=`) on the host page URL. Also needed for the Zarr Subset tab. |
 | `exposeGlobal` | `false` | Also publish the instance as `window.freebrowse.nv`. |
 | `downloadDisabled` | `false` | Disable the Download button and niivue's save-to-disk methods. |
 | `dragDrop` | `true` | `false` turns off drag-and-drop loading (niivue's canvas drop and the drop zone) and shows the canvas from the start — for hosts that load data themselves. |

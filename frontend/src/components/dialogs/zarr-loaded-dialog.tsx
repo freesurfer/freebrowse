@@ -2,6 +2,7 @@ import { useFreeBrowseStore } from "@/store";
 import type { ZarrLoadNotice } from "@/store/zarr-slice";
 import { MAX_ZARR_OVERLAYS } from "@/hooks/use-zarr-stream";
 import { getFreeBrowseConfig } from "@/lib/deployment-config";
+import { describeZarrRegion } from "@/lib/zarr-region";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -19,16 +20,21 @@ const triple = (values: number[]) =>
 
 /** What was read from one store, and how it compares with the rest of it. */
 function levelSummary(notice: ZarrLoadNotice): string {
-  const { level, levelCount } = notice;
+  const { level, levelCount, region } = notice;
   const size = `${notice.dims.join(" x ")} voxels at ${triple(notice.spacingUm)} µm`;
+  // A region load reads part of the level, so that is what was too large.
+  const what = region
+    ? `Level ${level} was loaded for the region ${describeZarrRegion(region)} (${size}).`
+    : `Level ${level} was loaded (${size}).`;
   if (level === 0) {
-    return `Level 0 was loaded (${size}). This is the finest level: the store's full resolution.`;
+    return `${what} This is the finest level: the store's full resolution.`;
   }
   const finer = level === 1 ? "1 finer level" : `${level} finer levels`;
   return (
-    `Level ${level} was loaded (${size}). Levels run from 0, the finest, to ` +
+    `${what} Levels run from 0, the finest, to ` +
     `${levelCount - 1}: this is a reduced-resolution copy, and the store has ` +
-    `${finer} that ${level === 1 ? "is" : "are"} too large to load whole.`
+    `${finer} that ${level === 1 ? "is" : "are"} too large to load ` +
+    `${region ? "for this region" : "whole"}.`
   );
 }
 
@@ -102,8 +108,9 @@ export default function ZarrLoadedDialog() {
             {notices.length > 1 ? "Zarr stores loaded" : "Zarr store loaded"}
           </DialogTitle>
           <DialogDescription>
-            A zarr store is read into memory one whole resolution level at a
-            time, at the finest level that fits.
+            {notices.some((n) => n.region)
+              ? "A zarr store, or a region of one, is read into memory at the finest resolution level that fits."
+              : "A zarr store is read into memory one whole resolution level at a time, at the finest level that fits."}
           </DialogDescription>
         </DialogHeader>
 

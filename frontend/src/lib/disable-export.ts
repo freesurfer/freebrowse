@@ -62,7 +62,7 @@ export function applyExportLockdown(): void {
     console.warn(REFUSED);
     return false;
   };
-  proto.saveDocument = () => {
+  proto.saveDocument = async () => {
     console.warn(REFUSED);
   };
   // `serializeDocument` is deliberately left alone: it returns bytes to the

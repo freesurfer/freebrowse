@@ -171,8 +171,10 @@ export default function SaveDialog({
                       {volumeState.zarrLevel !== undefined && (
                         <p className="text-xs text-muted-foreground mt-1">
                           Read from a zarr store (level {volumeState.zarrLevel}
-                          ). The document embeds this level&rsquo;s voxels, not
-                          a link to the store; check to also save it as NIfTI.
+                          {volumeState.zarrRegion &&
+                            `, region ${volumeState.zarrRegion}`}
+                          ). The document embeds these voxels, not a link to
+                          the store; check to also save it as NIfTI.
                         </p>
                       )}
                       {!saveState.isDownloadMode &&

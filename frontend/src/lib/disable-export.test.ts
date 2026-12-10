@@ -25,7 +25,7 @@ describe("applyExportLockdown — disk paths off, byte exports on", () => {
     proto.saveDrawing = vi.fn(async () => new Uint8Array([7]));
     proto.saveMesh = vi.fn(async () => {});
     proto.saveBitmap = vi.fn(async () => true);
-    proto.saveDocument = vi.fn(() => {});
+    proto.saveDocument = vi.fn(async () => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     applyExportLockdown();
   });
@@ -57,7 +57,7 @@ describe("applyExportLockdown — disk paths off, byte exports on", () => {
     const nv = new NiiVue();
     await expect(nv.saveMesh(0, "lh.pial")).resolves.toBeUndefined();
     expect(await nv.saveBitmap("shot.png")).toBe(false);
-    expect(nv.saveDocument("scene.nvd")).toBeUndefined();
+    await expect(nv.saveDocument("scene.nvd")).resolves.toBeUndefined();
     expect(console.warn).toHaveBeenCalledTimes(3);
   });
 

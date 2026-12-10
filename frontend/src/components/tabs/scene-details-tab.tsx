@@ -24,6 +24,7 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useCapabilities } from "@/lib/capabilities";
 import { ZARR_SUPPORTED } from "@/lib/zarr";
+import { describeZarrRegion } from "@/lib/zarr-region";
 import { MAX_ZARR_OVERLAYS } from "@/hooks/use-zarr-stream";
 import { deploymentConfig } from "@/lib/deployment-config";
 import type { ZarrStream, ZarrVolumeOrigin } from "@/store/zarr-slice";
@@ -57,12 +58,18 @@ interface SceneDetailsTabProps {
   onMoveVolumeDown: () => void;
 }
 
-/** "zarr level 3/6 (0 = finest), 20.5 x 29 x 20.5 µm": the resolution in memory. */
+/**
+ * "zarr level 3/6 (0 = finest), 20.5 x 29 x 20.5 µm": the resolution in
+ * memory, and the part of the store it covers when that is not all of it.
+ */
 function zarrSummary(origin: ZarrVolumeOrigin): string {
   const spacing = origin.spacingUm
     .map((s) => Number(s.toPrecision(3)))
     .join(" x ");
-  return `zarr level ${origin.level}/${origin.levelCount - 1} (0 = finest), ${spacing} µm`;
+  const region = origin.region
+    ? `, region ${describeZarrRegion(origin.region)}`
+    : "";
+  return `zarr level ${origin.level}/${origin.levelCount - 1} (0 = finest), ${spacing} µm${region}`;
 }
 
 /** Channel and timepoint pickers for a streamed store that has several. */

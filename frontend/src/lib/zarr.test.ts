@@ -13,6 +13,9 @@ import {
 
 const MiB = 1024 * 1024;
 
+const niivue = vi.hoisted(() => ({ channelVolumeFile: vi.fn() }));
+vi.mock("@niivue/niivue", () => niivue);
+
 /** A three-level, two-channel store as `fetchOmeZarr` describes it. */
 const source = {
   info: { name: "sample" },
@@ -23,6 +26,18 @@ const source = {
   ],
   channelCount: 2,
   timepointCount: 1,
+  order: { x: 2, y: 1, z: 0 },
+};
+
+/** niivue's region reader for that store: display y and z turned. */
+const chunked = {
+  order: { x: 2, y: 1, z: 0 },
+  flip: [false, true, true],
+  levels: source.levels.map((l, level) => ({ level, shape: l.dims, spacing: l.spacingUm })),
+  affine: [1, 0, 0, 0, 0, 1, 0, -10, 0, 0, 2, -20, 0, 0, 0, 1],
+  datatypeCode: 512,
+  xyztUnits: 11,
+  fetchChunk: vi.fn(),
 };
 
 const zarrModule = vi.hoisted(() => ({
@@ -30,6 +45,8 @@ const zarrModule = vi.hoisted(() => ({
   omeZarrChannelName: vi.fn(),
   defaultOmeZarrLevel: vi.fn(),
   omeZarrVolumesFrom: vi.fn(),
+  omeZarrChunkedSource: vi.fn(),
+  omeZarrChannelOptions: vi.fn(),
   streamOmeZarr: vi.fn(),
 }));
 vi.mock("@niivue/nv-ext-tile/zarr", () => zarrModule);
@@ -42,6 +59,25 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation((_s: unknown, c: number) => ["DAPI", "GFP"][c]);
   zarrModule.defaultOmeZarrLevel.mockReset().mockReturnValue(1);
+  zarrModule.omeZarrChunkedSource.mockReset().mockReturnValue(chunked);
+  zarrModule.omeZarrChannelOptions
+    .mockReset()
+    .mockImplementation((_s: unknown, c: number) => ({
+      name: ["DAPI", "GFP"][c],
+      colormap: ["blue", "green"][c],
+      calMin: 0,
+      calMax: 100,
+      visible: true,
+    }));
+  chunked.fetchChunk
+    .mockReset()
+    .mockImplementation(
+      async (req: { texDims: number[]; bytesPerVoxel: number }) =>
+        new Uint8Array(req.texDims[0] * req.texDims[1] * req.texDims[2] * req.bytesPerVoxel),
+    );
+  niivue.channelVolumeFile
+    .mockReset()
+    .mockImplementation((...args: unknown[]) => new File([], `${args[4]}.nii`));
   zarrModule.omeZarrVolumesFrom
     .mockReset()
     .mockImplementation(
@@ -191,7 +227,105 @@ describe("probeZarr", () => {
   });
 });
 
+describe("loadZarrLevel — a region", () => {
+  // Store x 20:40, y 0:400, z 80:100: the low display z fifth.
+  const region = [[20, 40], [0, 400], [80, 100]] as [[number, number], [number, number], [number, number]];
+
+  test("reads only the region, at the finest level that fits", async () => {
+    const nv = new NiiVue();
+    const addVolume = vi.spyOn(nv, "addVolume");
+    const loaded = await loadZarrLevel(asNv(nv), "https://host/a.zarr", {
+      region,
+      channels: [1],
+    });
+    expect(zarrModule.omeZarrVolumesFrom).not.toHaveBeenCalled();
+    expect(loaded.level).toBe(0);
+    expect(loaded.box).toEqual({ origin: [20, 0, 0], dims: [20, 400, 20] });
+    expect(loaded.region).toEqual(region);
+    expect(zarrModule.omeZarrChunkedSource).toHaveBeenLastCalledWith(source, {
+      channel: 1,
+      timepoint: undefined,
+    });
+    expect(chunked.fetchChunk).toHaveBeenCalledWith({
+      levelIndex: 0,
+      texOrigin: [20, 0, 0],
+      texDims: [20, 400, 20],
+      bytesPerVoxel: 2,
+    });
+    expect(nv.volumes).toHaveLength(1);
+    // Named and coloured as the whole-level loader would.
+    expect(addVolume).toHaveBeenCalledWith({
+      url: expect.any(File),
+      name: "sample GFP",
+      colormap: "green",
+      calMin: 0,
+      calMax: 100,
+      visible: true,
+    });
+    expect(loaded.volumeIds).toEqual([nv.volumes[0].id]);
+  });
+
+  test("places the voxels where they sit in the store", async () => {
+    const nv = new NiiVue();
+    // Level 1 voxels are two level 0 voxels wide.
+    const loaded = await loadZarrLevel(asNv(nv), "https://host/a.zarr", {
+      region,
+      level: 1,
+      channels: [0],
+    });
+    expect(loaded.box).toEqual({ origin: [10, 0, 0], dims: [10, 200, 10] });
+    const [dims, spacing, datatype, voxels, name, affine, units] =
+      niivue.channelVolumeFile.mock.calls[0];
+    expect(dims).toEqual([10, 200, 10]);
+    expect(spacing).toEqual([2, 2, 4]);
+    expect(datatype).toBe(512);
+    expect(voxels).toBeInstanceOf(Uint16Array);
+    expect(voxels).toHaveLength(10 * 200 * 10);
+    expect(name).toBe("sample DAPI");
+    // Voxel (0,0,0) of the box is centred on level 0 voxel (20.5, 0.5, 0.5).
+    expect(affine).toEqual([2, 0, 0, 20.5, 0, 2, 0, -9.5, 0, 0, 4, -19, 0, 0, 0, 1]);
+    expect(units).toBe(11);
+  });
+
+  test("budgets the region, not the level", async () => {
+    const nv = new NiiVue();
+    const whole = [[0, 400], [0, 400], [0, 100]] as typeof region;
+    // 32 MiB at level 0, 4 MiB at level 1.
+    const loaded = await loadZarrLevel(asNv(nv), "https://host/a.zarr", {
+      region: whole,
+      levelBudgetBytes: 8 * MiB,
+      channels: [0],
+    });
+    expect(loaded.level).toBe(1);
+    expect(loaded.region).toEqual(whole);
+  });
+
+  test("a requested colormap replaces the store's", async () => {
+    const nv = new NiiVue();
+    await loadZarrLevel(asNv(nv), "https://host/a.zarr", { region, colormap: "Hot" });
+    expect(nv.volumes.map((v) => v.colormap)).toEqual(["Hot", "Hot"]);
+  });
+
+  test("a store niivue cannot read by region says so", async () => {
+    zarrModule.omeZarrChunkedSource.mockImplementation(() => {
+      throw new Error("2D");
+    });
+    await expect(
+      loadZarrLevel(asNv(new NiiVue()), "https://host/a.zarr", { region }),
+    ).rejects.toThrow(/cannot be read by region/);
+  });
+});
+
 describe("describeZarr", () => {
+  test("says which store axis is behind each display axis", async () => {
+    const d = await describeZarr("https://host/a.zarr/");
+    expect(d.displayAxes).toEqual([
+      { axis: 0, flip: false },
+      { axis: 1, flip: true },
+      { axis: 2, flip: true },
+    ]);
+  });
+
   test("summarises levels, channels and the default level", async () => {
     const d = await describeZarr("https://host/a.zarr/");
     expect(zarrModule.fetchOmeZarr).toHaveBeenCalledWith(

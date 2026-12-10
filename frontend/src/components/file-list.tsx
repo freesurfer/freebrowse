@@ -13,6 +13,11 @@ export interface FileItem {
   zarrVersion?: 2 | 3;
   /** Colormap to load the volume with (every channel, for a zarr store). */
   colormap?: string;
+  /**
+   * Part of a zarr store to load, as `region=` writes it
+   * (`x0:x1,y0:y1,z0:z1` in level 0 voxels). Unset: the whole store.
+   */
+  region?: string;
 }
 
 interface FileListProps {
