@@ -25,7 +25,9 @@ Try out the 'serverless' version: [https://freesurfer.github.io/freebrowse/](htt
   - This one may take some time to load.  NiiVue has optimizations for 4d data which have yet to be implemented
 - [A zarr file from dandi in the default viewer](https://freesurfer.github.io/freebrowse/?zarr=https://dandiarchive.s3.amazonaws.com/zarr/c915b703-ac97-4665-b411-bb3c7459c86a/)
   - The default viewer will load the largest layer that is smaller than 256Mb (no streaming)
-- [A zarr file from dandi in the streaming viewer](https://freesurfer.github.io/freebrowse/#/zarr?zarr=https%3A%2F%2Fdandiarchive.s3.amazonaws.com%2Fzarr%2Fc915b703-ac97-4665-b411-bb3c7459c86a)
+- [A subregion of the same zarr file](https://freesurfer.github.io/freebrowse/?zarr=https%3A%2F%2Fdandiarchive.s3.amazonaws.com%2Fzarr%2Fc915b703-ac97-4665-b411-bb3c7459c86a&region=31596:37917,0:2048,800:1216&cmap=gray)
+  - The subregion will load at a higher resolution level than the entire volume
+- [The same zarr file in the streaming viewer](https://freesurfer.github.io/freebrowse/#/zarr?zarr=https%3A%2F%2Fdandiarchive.s3.amazonaws.com%2Fzarr%2Fc915b703-ac97-4665-b411-bb3c7459c86a)
 
 ## Architecture
 
