@@ -5,6 +5,7 @@ import { LabeledSliderWithInput } from "@/components/ui/labeled-slider-with-inpu
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ZarrSubsetControls } from "@/hooks/use-zarr-subset";
 import { formatBytes } from "@/lib/rendering";
+import { ExternalLink } from "lucide-react";
 import { describeZarrRegion, formatZarrRegion } from "@/lib/zarr-region";
 
 interface ZarrSubsetTabProps {
@@ -25,7 +26,7 @@ const triple = (values: readonly number[]) =>
  * part of the store fits in memory at a finer pyramid level.
  */
 export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
-  const { available, origin, active, grid, block, selection } = subset;
+  const { available, origin, active, grid, block, selection, load } = subset;
 
   return (
     <div className="flex flex-col h-full">
@@ -116,6 +117,26 @@ export default function ZarrSubsetTab({ subset }: ZarrSubsetTabProps) {
                 </>
               )}
             </div>
+            <Button
+              className="w-full"
+              disabled={!load}
+              onClick={() =>
+                load && window.open(load.address, "_blank", "noopener")
+              }
+            >
+              <ExternalLink className="h-4 w-4 mr-2" />
+              Load this block
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Opens a new window with only this block
+              {load && load.stores.length > 1
+                ? `, from the ${load.stores.length} zarr stores on this grid`
+                : ""}
+              . This window stays as it is.
+              {load && load.leftOut.length > 0
+                ? ` Left out, as not from a zarr store on this grid: ${load.leftOut.join(", ")}.`
+                : ""}
+            </p>
           </div>
 
           <div className="space-y-3">

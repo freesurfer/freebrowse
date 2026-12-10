@@ -5,8 +5,11 @@ import { sliceTypeMap } from "@/lib/niivue-helpers";
 import {
   explodeSpread,
   selectZarrBlock,
+  subsetAddress,
+  subsetStores,
   type Vec3,
   type ZarrBlockSelection,
+  type ZarrSubsetStore,
 } from "@/lib/zarr-region";
 import type { ViewMode } from "@/store/types";
 
@@ -244,6 +247,32 @@ export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
     }
   }
 
+  // What "Load this block" opens: every store on the base's grid, cut to
+  // the block.
+  let load: {
+    address: string;
+    stores: ZarrSubsetStore[];
+    leftOut: string[];
+  } | null = null;
+  if (selection && nv) {
+    try {
+      const { stores, leftOut } = subsetStores(
+        nv.volumes,
+        zarrVolumes,
+        zarrDescriptions,
+        selection.region,
+      );
+      if (stores.length > 0)
+        load = {
+          address: subsetAddress(stores, window.location.href),
+          stores,
+          leftOut,
+        };
+    } catch (error) {
+      console.error("Error working out what the block would load:", error);
+    }
+  }
+
   const setGrid = useCallback(
     (axis: number, count: number) => {
       const next = [...useFreeBrowseStore.getState().zarrSubset.grid] as Vec3;
@@ -278,6 +307,8 @@ export function useZarrSubset(nvRef: React.RefObject<NiiVue | null>) {
     explode,
     block,
     selection,
+    /** The new window's address for the selected block, and what it takes. */
+    load,
     start,
     stop,
     setGrid,

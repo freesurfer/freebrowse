@@ -189,3 +189,90 @@ export function selectZarrBlock(
     spacingUm: description.levels[picked.level].spacingUm,
   };
 }
+
+/** One store of a block reload: what the new window is asked to load. */
+export interface ZarrSubsetStore {
+  url: string;
+  /** The block as a region of THIS store. */
+  region: ZarrRegion;
+  /** Carried for a store shown as one volume; its channels keep their own. */
+  colormap?: string;
+}
+
+/**
+ * The stores a block reload takes along, in layer order, and the layers it
+ * leaves behind. A block is a part of the base store's grid, so a store comes
+ * along when its full-resolution grid is the base store's; volumes that are
+ * not from a zarr store, or are on another grid, have no such part.
+ *
+ * `volumes` are the scene's layers, base first; `origins` gives the store
+ * each was read from and `descriptions` what is known of each store.
+ */
+export function subsetStores(
+  volumes: { id?: string; name?: string; colormap?: string }[],
+  origins: Record<string, { url: string } | undefined>,
+  descriptions: Record<string, ZarrDescription | undefined>,
+  region: ZarrRegion,
+): { stores: ZarrSubsetStore[]; leftOut: string[] } {
+  const baseUrl = volumes[0]?.id ? origins[volumes[0].id]?.url : undefined;
+  const base = baseUrl ? descriptions[baseUrl] : undefined;
+  if (!base) return { stores: [], leftOut: [] };
+  // The same voxels in every store, whichever way each one's axes run.
+  const box = regionAtLevel(base, region, 0);
+  const grid = base.levels[0].dims.join(",");
+
+  const layers = new Map<string, typeof volumes>();
+  const leftOut: string[] = [];
+  for (const volume of volumes) {
+    const url = volume.id ? origins[volume.id]?.url : undefined;
+    const description = url ? descriptions[url] : undefined;
+    if (
+      !url ||
+      !description?.displayAxes ||
+      description.levels[0].dims.join(",") !== grid
+    ) {
+      leftOut.push(volume.name || "unnamed layer");
+      continue;
+    }
+    layers.set(url, [...(layers.get(url) ?? []), volume]);
+  }
+  const stores = [...layers].map(([url, shown]) => ({
+    url,
+    region: boxRegion(descriptions[url] as ZarrDescription, 0, box),
+    ...(shown.length === 1 && shown[0].colormap
+      ? { colormap: shown[0].colormap }
+      : {}),
+  }));
+  return { stores, leftOut };
+}
+
+/** The default view's own parameters, which a block reload writes afresh. */
+const LOAD_PARAMETERS = ["vol", "zarr", "cmap", "filename", "region", "nvd"];
+
+/**
+ * The default view's address for loading `stores`, each cut to its region:
+ * the page at `href` with `zarr=`, `region=` and `cmap=` written per store,
+ * base first. Parameters that are not the view's own are kept.
+ */
+export function subsetAddress(stores: ZarrSubsetStore[], href: string): string {
+  const address = new URL(href);
+  const kept = [...address.searchParams].filter(
+    ([key]) => !LOAD_PARAMETERS.includes(key),
+  );
+  const query = [
+    ...kept.map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
+    ),
+    ...stores.flatMap(({ url, region, colormap }) => [
+      `zarr=${encodeURIComponent(url)}`,
+      // Left readable: digits, colons and commas are safe in a query.
+      `region=${formatZarrRegion(region)}`,
+      ...(colormap ? [`cmap=${encodeURIComponent(colormap)}`] : []),
+    ]),
+  ];
+  address.search = query.join("&");
+  // The default view is the router's root in both routing modes.
+  address.hash = "";
+  return address.href;
+}

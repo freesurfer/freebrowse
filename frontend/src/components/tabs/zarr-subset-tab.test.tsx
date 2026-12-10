@@ -109,6 +109,28 @@ describe("ZarrSubsetTab", () => {
     expect(selection()).toContain("No block selected.");
   });
 
+  test("Load this block opens the block in a new window", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    setup();
+    const button = screen.getByRole("button", { name: "Load this block" });
+    expect(button).toBeDisabled();
+    switchOn();
+    expect(button).toBeDisabled();
+    act(() => useFreeBrowseStore.getState().setZarrSubset({ block: [1, 0, 0] }));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(1);
+    const [address, target, features] = open.mock.calls[0];
+    expect(String(address)).toContain(
+      "?zarr=https%3A%2F%2Fhost%2Fa.zarr&region=80:160,40:80,40:80",
+    );
+    expect(target).toBe("_blank");
+    expect(features).toBe("noopener");
+    // This window is left as it is.
+    expect(useFreeBrowseStore.getState().zarrSubset.active).toBe(true);
+    open.mockRestore();
+  });
+
   test("another tab leaves the selection, and the render, as they are", () => {
     const { nv, view } = setup();
     switchOn();

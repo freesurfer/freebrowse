@@ -188,6 +188,42 @@ describe("useZarrSubset", () => {
     ]);
   });
 
+  test("load is the new window's address for the block, with every store on the grid", () => {
+    const { nv } = viewer();
+    Object.assign(nv.volumes[0], { name: "A", colormap: "Gold" });
+    nv.volumes.push({ id: "top", name: "B", colormap: "Red" }, { id: "nifti", name: "brain.nii.gz" });
+    const other = { ...description, url: "https://host/b.zarr" };
+    useFreeBrowseStore.setState((state) => ({
+      zarrVolumes: {
+        ...state.zarrVolumes,
+        top: { url: other.url, level: 1, levelCount: 2, spacingUm: [2, 2, 2] },
+      },
+      zarrDescriptions: { ...state.zarrDescriptions, [other.url]: other },
+    }));
+    const { result } = mount(nv);
+    act(() => result.current.start());
+    expect(result.current.load).toBeNull();
+    act(() => result.current.setBlock(0, 1));
+    expect(result.current.load?.stores.map((s) => s.url)).toEqual([
+      "https://host/a.zarr",
+      "https://host/b.zarr",
+    ]);
+    expect(result.current.load?.leftOut).toEqual(["brain.nii.gz"]);
+    const address = new URL(result.current.load?.address ?? "");
+    expect(address.origin + address.pathname).toBe(
+      window.location.origin + window.location.pathname,
+    );
+    expect(address.searchParams.getAll("zarr")).toEqual([
+      "https://host/a.zarr",
+      "https://host/b.zarr",
+    ]);
+    expect(address.searchParams.getAll("region")).toEqual([
+      "40:80,20:40,20:40",
+      "40:80,20:40,20:40",
+    ]);
+    expect(address.searchParams.getAll("cmap")).toEqual(["Gold", "Red"]);
+  });
+
   test("the selected block is outlined where it is drawn", () => {
     const { nv } = viewer();
     const corners = vi.spyOn(nv, "chunkBrickCornersAt");

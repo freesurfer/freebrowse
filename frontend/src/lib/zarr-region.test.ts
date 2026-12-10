@@ -10,6 +10,8 @@ import {
   pickRegionLevel,
   regionAtLevel,
   selectZarrBlock,
+  subsetAddress,
+  subsetStores,
   type ZarrRegion,
 } from "./zarr-region";
 
@@ -271,5 +273,128 @@ describe("selectZarrBlock", () => {
         { origin: [0, 0, 0], dims: [2043, 256, 256] },
       ).level,
     ).toBe(3);
+  });
+});
+
+describe("subsetStores", () => {
+  const other = { ...description, url: "https://host/b.zarr" };
+  const descriptions = {
+    [description.url]: description,
+    [other.url]: other,
+    // Same voxels, but this store's y is not turned for display.
+    "https://host/straight.zarr": {
+      ...description,
+      url: "https://host/straight.zarr",
+      displayAxes: [
+        { axis: 0, flip: false },
+        { axis: 1, flip: false },
+        { axis: 2, flip: true },
+      ],
+    },
+    "https://host/small.zarr": {
+      ...description,
+      url: "https://host/small.zarr",
+      levels: [{ ...description.levels[0], dims: [100, 100, 100] as [number, number, number] }],
+    },
+  };
+  const origins = {
+    a: { url: description.url },
+    b: { url: other.url },
+    b2: { url: other.url },
+    s: { url: "https://host/straight.zarr" },
+    small: { url: "https://host/small.zarr" },
+  };
+
+  test("the base store alone, with the colormap it is shown in", () => {
+    expect(
+      subsetStores([{ id: "a", name: "A", colormap: "Gold" }], origins, descriptions, CORNER),
+    ).toEqual({
+      stores: [{ url: description.url, region: CORNER, colormap: "Gold" }],
+      leftOut: [],
+    });
+  });
+
+  test("stores on the base's grid come along, base first; others are left out", () => {
+    const { stores, leftOut } = subsetStores(
+      [
+        { id: "a", name: "A", colormap: "gray" },
+        { id: "nifti", name: "brain.nii.gz", colormap: "gray" },
+        { id: "b", name: "B", colormap: "Red" },
+        { id: "small", name: "Small" },
+      ],
+      origins,
+      descriptions,
+      CORNER,
+    );
+    expect(stores).toEqual([
+      { url: description.url, region: CORNER, colormap: "gray" },
+      { url: other.url, region: CORNER, colormap: "Red" },
+    ]);
+    expect(leftOut).toEqual(["brain.nii.gz", "Small"]);
+  });
+
+  test("a store shown as several channels is listed once, with no colormap", () => {
+    const { stores } = subsetStores(
+      [
+        { id: "b", name: "B DAPI", colormap: "blue" },
+        { id: "b2", name: "B GFP", colormap: "green" },
+      ],
+      origins,
+      descriptions,
+      CORNER,
+    );
+    expect(stores).toEqual([{ url: other.url, region: CORNER }]);
+  });
+
+  test("each store gets the block in its own indices", () => {
+    const { stores } = subsetStores(
+      [{ id: "a" }, { id: "s" }],
+      origins,
+      descriptions,
+      CORNER,
+    );
+    // CORNER is display y 0..1024: store y 1024..2048 turned, 0..1024 straight.
+    expect(stores[1].region).toEqual([
+      [0, 8174],
+      [0, 1024],
+      [1024, 2048],
+    ]);
+  });
+
+  test("a base that is not from a store takes nothing", () => {
+    expect(
+      subsetStores([{ id: "nifti", name: "n" }, { id: "a" }], origins, descriptions, CORNER),
+    ).toEqual({ stores: [], leftOut: [] });
+  });
+});
+
+describe("subsetAddress", () => {
+  const stores = [
+    { url: "https://host/a.zarr", region: CORNER, colormap: "Gold" },
+    { url: "https://host/b.zarr", region: CORNER },
+  ];
+
+  test("writes zarr=, region= and cmap= per store, base first", () => {
+    expect(subsetAddress(stores, "https://app.example/freebrowse/")).toBe(
+      "https://app.example/freebrowse/" +
+        "?zarr=https%3A%2F%2Fhost%2Fa.zarr&region=0:8174,1024:2048,1024:2048&cmap=Gold" +
+        "&zarr=https%3A%2F%2Fhost%2Fb.zarr&region=0:8174,1024:2048,1024:2048",
+    );
+  });
+
+  test("replaces what the page was loaded with, and keeps other parameters", () => {
+    const address = subsetAddress(
+      [stores[1]],
+      "https://app.example/?token=abc&zarr=https://host/old&region=0:1,0:1,0:1&cmap=hot&vol=x.nii&filename=y#/",
+    );
+    expect(address).toBe(
+      "https://app.example/?token=abc&zarr=https%3A%2F%2Fhost%2Fb.zarr&region=0:8174,1024:2048,1024:2048",
+    );
+  });
+
+  test("the address it writes reads back as the same region", () => {
+    const address = new URL(subsetAddress([stores[0]], "http://localhost:5199/"));
+    expect(parseZarrRegion(address.searchParams.get("region") ?? "")).toEqual(CORNER);
+    expect(address.searchParams.get("zarr")).toBe("https://host/a.zarr");
   });
 });
