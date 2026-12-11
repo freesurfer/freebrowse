@@ -287,7 +287,7 @@ when there is none.
 FreeBrowse is published to npm as `freebrowse`:
 
 ```bash
-npm install freebrowse @niivue/niivue@1.0.0-rc.277
+npm install freebrowse @niivue/niivue@1.0.0-rc.283
 ```
 
 `@niivue/niivue` is a peer dependency: **you** create the NiiVue instance, FreeBrowse renders
