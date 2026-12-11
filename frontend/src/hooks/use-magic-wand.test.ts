@@ -32,7 +32,7 @@ const DEFAULT: DrawingOptions = {
   opacity: 1.0,
   colormap: "draw",
   magicWand2dOnly: true,
-  magicWandMaxDistanceMM: 15,
+  magicWandMaxDistanceVox: 15,
   magicWandThresholdPercent: 0.05,
   filename: "drawing.nii.gz",
 };
@@ -51,7 +51,7 @@ function fakeCtx(opts: { drawing?: boolean; imgRAS?: boolean } = {}) {
       ? {
           bitmap: new Uint8Array(8),
           dims: { dimX: 2, dimY: 2, dimZ: 2 },
-          voxelSizeMM: [1, 1, 1] as [number, number, number],
+          voxelSizeMM: [0.5, 0.5, 2] as [number, number, number],
           update,
           pushUndo,
         }
@@ -61,7 +61,7 @@ function fakeCtx(opts: { drawing?: boolean; imgRAS?: boolean } = {}) {
     calMin: 10,
     calMax: 200,
     dims: { dimX: 2, dimY: 2, dimZ: 2 },
-    voxelSizeMM: [1, 1, 1] as [number, number, number],
+    voxelSizeMM: [0.5, 0.5, 2] as [number, number, number],
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { ctx: { drawing, backgroundVolume } as any, update, pushUndo, calls };
@@ -86,7 +86,7 @@ describe("runMagicWand — orchestration", () => {
     expect(bitmap).toBe(ctx.drawing.bitmap);
     expect(dims).toEqual({ dimX: 2, dimY: 2, dimZ: 2 });
     expect(imgRAS).toBe(ctx.backgroundVolume.imgRAS);
-    expect(voxelSizeMM).toEqual([1, 1, 1]);
+    expect(voxelSizeMM).toEqual([1, 1, 1]); // max distance is in voxels, not mm
     expect(options).toMatchObject({
       thresholdMode: "auto",
       percent: 0.05,

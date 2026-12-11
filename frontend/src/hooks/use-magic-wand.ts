@@ -39,6 +39,11 @@ import type { DrawingOptions } from "@/store/types";
  * so the commit puts the pre-preview bitmap back, pushes, then re-applies it.
  */
 
+// The extension measures max distance in mm scaled by the voxel size it is
+// handed. FreeBrowse's limit is in voxels (mm is meaningless across zarr pyramid
+// levels and for anisotropic data), so the wand always gets a unit voxel size.
+const UNIT_VOXEL_SIZE: [number, number, number] = [1, 1, 1];
+
 function buildWandOptions(
   opts: DrawingOptions,
   bg: BackgroundVolumeAccess,
@@ -49,7 +54,7 @@ function buildWandOptions(
     percent: opts.magicWandThresholdPercent, // == old clickToSegmentPercent
     calMin: bg.calMin,
     calMax: bg.calMax,
-    maxDistanceMM: opts.magicWandMaxDistanceMM,
+    maxDistanceMM: opts.magicWandMaxDistanceVox, // voxels, see UNIT_VOXEL_SIZE
     is2D: opts.magicWand2dOnly,
     sliceAxis: sliceType, // 0/1/2 axial/coronal/sagittal, matches sliceType
     penValue: opts.penValue, // wand writes the current pen value
@@ -77,7 +82,7 @@ export async function runMagicWand(
     drawing.dims,
     bg.imgRAS,
     buildWandOptions(opts, bg, sliceType),
-    drawing.voxelSizeMM,
+    UNIT_VOXEL_SIZE,
   );
   drawing.pushUndo(); // one snapshot per committed fill
   drawing.update(bitmap);
@@ -126,7 +131,7 @@ export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
         drawing.dims,
         bg.imgRAS,
         buildWandOptions(opts(), bg, sliceType),
-        drawing.voxelSizeMM,
+        UNIT_VOXEL_SIZE,
       );
       if (myGen !== genRef.current) return; // left / invalidated mid-flight
       drawing.update(bitmap);

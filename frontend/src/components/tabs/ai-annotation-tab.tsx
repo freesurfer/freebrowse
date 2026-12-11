@@ -369,8 +369,8 @@ export default function AiAnnotationTab({
               </Label>
             </div>
             <LabeledSliderWithInput
-              label="Max Distance (mm)"
-              value={drawingOptions.magicWandMaxDistanceMM}
+              label="Max Distance (voxels)"
+              value={drawingOptions.magicWandMaxDistanceVox}
               onValueChange={onMagicWandMaxDistanceChange}
               min={2}
               max={500}
