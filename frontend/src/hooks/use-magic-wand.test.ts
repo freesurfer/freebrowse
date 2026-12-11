@@ -1,20 +1,30 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-// magicWand spawns a Web Worker (?worker&inline) — unavailable under happy-dom,
-// so mock the module and drive the orchestration with a deterministic result.
-vi.mock("@niivue/nv-ext-drawing", () => ({ magicWand: vi.fn() }));
+// magicWandRegion spawns a Web Worker (?worker&inline) — unavailable under
+// happy-dom, so mock the module and drive the orchestration with a deterministic
+// result.
+vi.mock("@niivue/nv-ext-drawing", () => ({ magicWandRegion: vi.fn() }));
 
-import { magicWand } from "@niivue/nv-ext-drawing";
+import { magicWandRegion } from "@niivue/nv-ext-drawing";
 import { NiiVue } from "@/__mocks__/niivue";
 import { useFreeBrowseStore } from "@/store";
 import type { DrawingOptions } from "@/store/types";
 import { runMagicWand, useMagicWand } from "./use-magic-wand";
 
-const mockedMagicWand = vi.mocked(magicWand);
+const mockedMagicWand = vi.mocked(magicWandRegion);
 
-const wandResult = (bitmap: Uint8Array) => ({
-  bitmap,
+// The first row of the mock's 2x2x2 drawing: two voxels.
+const BOX = { min: [0, 0, 0], max: [1, 0, 0] } as {
+  min: [number, number, number];
+  max: [number, number, number];
+};
+
+/** What magicWandRegion resolves with: BOX before and after the fill. */
+const wandResult = (voxels: number[], before: number[] = [0, 0]) => ({
+  box: BOX,
+  voxels: new Uint8Array(voxels),
+  before: new Uint8Array(before),
   result: {
     filledCount: 0,
     seedIntensity: 0,
@@ -38,10 +48,10 @@ const DEFAULT: DrawingOptions = {
 };
 
 /** Fake extension context shaped like the fields runMagicWand reads. */
-function fakeCtx(opts: { drawing?: boolean; imgRAS?: boolean } = {}) {
+function fakeCtx(opts: { drawing?: boolean; volume?: boolean } = {}) {
   const calls: string[] = [];
-  const update = vi.fn(() => {
-    calls.push("update");
+  const updateRegion = vi.fn(() => {
+    calls.push("updateRegion");
   });
   const pushUndo = vi.fn(() => {
     calls.push("pushUndo");
@@ -52,19 +62,33 @@ function fakeCtx(opts: { drawing?: boolean; imgRAS?: boolean } = {}) {
           bitmap: new Uint8Array(8),
           dims: { dimX: 2, dimY: 2, dimZ: 2 },
           voxelSizeMM: [0.5, 0.5, 2] as [number, number, number],
-          update,
+          updateRegion,
           pushUndo,
         }
       : null;
-  const backgroundVolume = {
-    imgRAS: (opts.imgRAS ?? true) ? new Float32Array(8) : null,
-    calMin: 10,
-    calMax: 200,
-    dims: { dimX: 2, dimY: 2, dimZ: 2 },
-    voxelSizeMM: [0.5, 0.5, 2] as [number, number, number],
+  const imgRASRegion = vi.fn(() => new Float32Array(2));
+  const backgroundVolume =
+    (opts.volume ?? true)
+      ? {
+          // Reading imgRAS would copy the whole volume: the wand must not.
+          get imgRAS(): never {
+            throw new Error("imgRAS read");
+          },
+          imgRASRegion,
+          calMin: 10,
+          calMax: 200,
+          dims: { dimX: 2, dimY: 2, dimZ: 2 },
+          voxelSizeMM: [0.5, 0.5, 2] as [number, number, number],
+        }
+      : null;
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ctx: { drawing, backgroundVolume } as any,
+    updateRegion,
+    imgRASRegion,
+    pushUndo,
+    calls,
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { ctx: { drawing, backgroundVolume } as any, update, pushUndo, calls };
 }
 
 describe("runMagicWand — orchestration", () => {
@@ -73,19 +97,21 @@ describe("runMagicWand — orchestration", () => {
   });
 
   test("builds MagicWandOptions from drawingOptions + volume, applies result", async () => {
-    const returned = new Uint8Array([9, 9]);
-    mockedMagicWand.mockResolvedValue(wandResult(returned));
-    const { ctx, update } = fakeCtx();
+    const returned = wandResult([9, 9]);
+    mockedMagicWand.mockResolvedValue(returned);
+    const { ctx, updateRegion, imgRASRegion } = fakeCtx();
 
     await runMagicWand(ctx, DEFAULT, [1, 2, 3], 2);
 
     expect(mockedMagicWand).toHaveBeenCalledTimes(1);
-    const [seed, bitmap, dims, imgRAS, options, voxelSizeMM] =
+    const [seed, bitmap, dims, image, options, voxelSizeMM] =
       mockedMagicWand.mock.calls[0];
     expect(seed).toEqual([1, 2, 3]);
     expect(bitmap).toBe(ctx.drawing.bitmap);
     expect(dims).toEqual({ dimX: 2, dimY: 2, dimZ: 2 });
-    expect(imgRAS).toBe(ctx.backgroundVolume.imgRAS);
+    // The image is handed over as a reader of one box, not as a whole volume.
+    (image as (box: typeof BOX) => Float32Array | null)(BOX);
+    expect(imgRASRegion).toHaveBeenCalledWith(BOX);
     expect(voxelSizeMM).toEqual([1, 1, 1]); // max distance is in voxels, not mm
     expect(options).toMatchObject({
       thresholdMode: "auto",
@@ -97,40 +123,44 @@ describe("runMagicWand — orchestration", () => {
       sliceAxis: 2, // == sliceType passed in
       penValue: 7,
     });
-    expect(update).toHaveBeenCalledWith(returned);
+    expect(updateRegion).toHaveBeenCalledWith(BOX, returned.voxels);
   });
 
   test("sliceAxis follows the clicked sliceType", async () => {
-    mockedMagicWand.mockResolvedValue(wandResult(new Uint8Array()));
+    mockedMagicWand.mockResolvedValue(wandResult([1, 1]));
     const { ctx } = fakeCtx();
     await runMagicWand(ctx, DEFAULT, [0, 0, 0], 1);
     expect(mockedMagicWand.mock.calls[0][4]).toMatchObject({ sliceAxis: 1 });
   });
 
   test("pushes one undo snapshot, before the fill is applied", async () => {
-    mockedMagicWand.mockResolvedValue({
-      bitmap: new Uint8Array(8),
-      result: {},
-    } as never);
+    mockedMagicWand.mockResolvedValue(wandResult([1, 1]));
     const { ctx, pushUndo, calls } = fakeCtx();
     await runMagicWand(ctx, DEFAULT, [0, 0, 0], 0);
     expect(pushUndo).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(["pushUndo", "update"]); // snapshot the pre-fill bitmap
+    expect(calls).toEqual(["pushUndo", "updateRegion"]); // snapshot the pre-fill bitmap
   });
 
-  test("no-op without a drawing layer", async () => {
-    const { ctx, update, pushUndo } = fakeCtx({ drawing: false });
-    await runMagicWand(ctx, DEFAULT, [0, 0, 0], 0);
-    expect(mockedMagicWand).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
+  test("a seed outside the volume (null region) changes nothing", async () => {
+    mockedMagicWand.mockResolvedValue(null);
+    const { ctx, updateRegion, pushUndo } = fakeCtx();
+    await runMagicWand(ctx, DEFAULT, [9, 9, 9], 0);
+    expect(updateRegion).not.toHaveBeenCalled();
     expect(pushUndo).not.toHaveBeenCalled();
   });
 
-  test("no-op without background imgRAS", async () => {
-    const { ctx, update } = fakeCtx({ imgRAS: false });
+  test("no-op without a drawing layer", async () => {
+    const { ctx, pushUndo } = fakeCtx({ drawing: false });
     await runMagicWand(ctx, DEFAULT, [0, 0, 0], 0);
     expect(mockedMagicWand).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
+    expect(pushUndo).not.toHaveBeenCalled();
+  });
+
+  test("no-op without a background volume", async () => {
+    const { ctx, updateRegion } = fakeCtx({ volume: false });
+    await runMagicWand(ctx, DEFAULT, [0, 0, 0], 0);
+    expect(mockedMagicWand).not.toHaveBeenCalled();
+    expect(updateRegion).not.toHaveBeenCalled();
   });
 });
 
@@ -146,7 +176,7 @@ describe("useMagicWand — slicePointerUp wiring", () => {
 
   beforeEach(() => {
     mockedMagicWand.mockReset();
-    mockedMagicWand.mockResolvedValue(wandResult(new Uint8Array([1])));
+    mockedMagicWand.mockResolvedValue(wandResult([1, 1]));
     useFreeBrowseStore.setState({ drawingOptions: { ...DEFAULT } });
   });
 
@@ -218,9 +248,7 @@ describe("useMagicWand — hover preview (4c.2)", () => {
 
   beforeEach(() => {
     mockedMagicWand.mockReset();
-    // Preview result is length 1 — distinct from the committed base (the mock
-    // drawing bitmap, length 8) so we can prove previews flood from committed.
-    mockedMagicWand.mockResolvedValue(wandResult(new Uint8Array([1])));
+    mockedMagicWand.mockResolvedValue(wandResult([7, 7]));
     useFreeBrowseStore.setState({ drawingOptions: { ...DEFAULT } });
   });
 
@@ -231,18 +259,48 @@ describe("useMagicWand — hover preview (4c.2)", () => {
     expect(mockedMagicWand.mock.calls[0][0]).toEqual([1, 1, 1]);
   });
 
-  test("previews flood from the committed snapshot, not the prior preview", async () => {
+  test("previews flood from the committed drawing, not the prior preview", async () => {
     const nv = ready();
+    // What the wand reads from the drawing's box at the moment it is called.
+    const read: number[][] = [];
+    let bitmap: Uint8Array | null = null;
+    mockedMagicWand.mockImplementation(async (_seed, drawBitmap) => {
+      bitmap = drawBitmap;
+      read.push([...drawBitmap.subarray(0, 2)]);
+      return wandResult([7, 7]);
+    });
     await act(async () => {
       nv.emit("slicePointerMove", { voxel: [1, 1, 1], sliceType: 0 });
       nv.emit("slicePointerMove", { voxel: [2, 2, 2], sliceType: 0 });
     });
     await vi.waitFor(() => expect(mockedMagicWand).toHaveBeenCalledTimes(2));
-    // The committed base (drawBitmap arg) is the drawing bitmap (length 8) on
-    // BOTH calls — never the length-1 preview the first call returned.
-    expect(mockedMagicWand.mock.calls[0][1]).toHaveLength(8);
-    expect(mockedMagicWand.mock.calls[1][1]).toHaveLength(8);
     expect(mockedMagicWand.mock.calls[1][0]).toEqual([2, 2, 2]);
+    // The second fill starts from the empty drawing, though the drawing holds
+    // the first preview both before and after that call.
+    expect(read).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+    expect([...bitmap!.subarray(0, 2)]).toEqual([7, 7]);
+  });
+
+  test("a new preview replaces the old one: old box restored, new box written", async () => {
+    const nv = ready();
+    const ctxUpdates: [unknown, number[]][] = [];
+    nv.addEventListener("drawingRegion", (e) => {
+      const { box, voxels } = (e as CustomEvent).detail;
+      ctxUpdates.push([box, [...voxels]]);
+    });
+    await move(nv, [1, 1, 1]);
+    await vi.waitFor(() => expect(ctxUpdates).toHaveLength(1));
+    mockedMagicWand.mockResolvedValue(wandResult([0, 7]));
+    await move(nv, [2, 2, 2]);
+    await vi.waitFor(() => expect(ctxUpdates).toHaveLength(3));
+    expect(ctxUpdates).toEqual([
+      [BOX, [7, 7]], // first preview
+      [BOX, [0, 0]], // ... taken out
+      [BOX, [0, 7]], // second preview
+    ]);
   });
 
   test("leave restores the committed bitmap (clears the preview)", async () => {
@@ -277,11 +335,11 @@ describe("useMagicWand — hover preview (4c.2)", () => {
     });
     expect(mockedMagicWand).toHaveBeenCalledTimes(1); // kept, not recomputed
     expect(nv.undoPushes).toBe(1); // ... but made undoable:
-    // preview, then restore the pre-preview bitmap, push, re-apply the preview.
+    // preview, then restore the pre-preview voxels, push, re-apply the preview.
     expect(updates.filter((a) => a === "update")).toHaveLength(3);
   });
 
-  test("external drawing edit (undo) drops the snapshot so leave won't clobber", async () => {
+  test("external drawing edit (undo) drops the preview so leave won't clobber", async () => {
     const nv = ready();
     const actions: (string | undefined)[] = [];
     nv.addEventListener("drawingChanged", (e) =>
@@ -298,7 +356,7 @@ describe("useMagicWand — hover preview (4c.2)", () => {
       nv.emit("slicePointerLeave");
       await Promise.resolve();
     });
-    // Snapshot was dropped, so leave restores nothing (no extra 'update').
+    // The preview was dropped, so leave restores nothing (no extra 'update').
     expect(actions.filter((a) => a === "update")).toHaveLength(before);
   });
 });
