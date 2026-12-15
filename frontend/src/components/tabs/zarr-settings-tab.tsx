@@ -15,11 +15,12 @@ import {
 } from "@/lib/rendering";
 import {
   DETAIL_PRESETS,
+  type DetailPreset,
   MAX_BRICKS_LIMIT,
   MIN_BRICKS_LIMIT,
   MIN_DETAIL_FALLOFF,
 } from "@/lib/zarr-settings";
-import type { BudgetPlanName, NiiVue, SwapPolicy } from "@niivue/niivue";
+import type { NiiVue, SwapPolicy } from "@niivue/niivue";
 
 interface ZarrSettingsTabProps {
   nvRef: React.RefObject<NiiVue | null>;
@@ -163,7 +164,7 @@ export default function ZarrSettingsTab({
               id="zarr-detail-preset"
               value={settings.detailPreset}
               onChange={(e) =>
-                setSettings({ detailPreset: e.target.value as BudgetPlanName })
+                setSettings({ detailPreset: e.target.value as DetailPreset })
               }
             >
               {Object.entries(DETAIL_PRESETS).map(([name, p]) => (

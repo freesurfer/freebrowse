@@ -39,7 +39,7 @@ export type DrawingOptions = {
   opacity: number;
   colormap: string;
   magicWand2dOnly: boolean;
-  magicWandMaxDistanceMM: number;
+  magicWandMaxDistanceVox: number;
   magicWandThresholdPercent: number;
   filename: string;
 };

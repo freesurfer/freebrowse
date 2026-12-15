@@ -487,7 +487,9 @@ export class NiiVue extends EventTarget {
  * exists, matching the real getters); `on`/`off`/`dispose` subscribe to the
  * controller's EventTarget (tests fire `nv.emit('slicePointerUp', ...)`).
  * `drawing.update` records the last bitmap and emits `drawingChanged` like the
- * real context.
+ * real context. `drawing.updateRegion` writes its box into the bitmap as the
+ * real one does, and also emits a mock-only `drawingRegion {box, voxels}` so
+ * tests can read what was written.
  */
 export class MockExtensionContext {
   private _listeners = new Map<string, EventListener>();
@@ -503,6 +505,22 @@ export class MockExtensionContext {
       this.lastUpdate = b;
       this.nv.emit("drawingChanged", { action: "update" });
     },
+    updateRegion: (
+      box: { min: number[]; max: number[] },
+      voxels: Uint8Array,
+    ): void => {
+      const { dimX, dimY } = this._dims;
+      let src = 0;
+      for (let z = box.min[2]; z <= box.max[2]; z++) {
+        for (let y = box.min[1]; y <= box.max[1]; y++) {
+          for (let x = box.min[0]; x <= box.max[0]; x++) {
+            this._drawing.bitmap[x + dimX * (y + dimY * z)] = voxels[src++];
+          }
+        }
+      }
+      this.nv.emit("drawingRegion", { box, voxels });
+      this.nv.emit("drawingChanged", { action: "update" });
+    },
     // Real: pushes the current bitmap onto the controller's undo ring.
     pushUndo: (): void => {
       this.nv.drawAddUndoBitmap();
@@ -510,6 +528,13 @@ export class MockExtensionContext {
   };
   private readonly _bg = {
     imgRAS: new Float32Array(8) as Float32Array | null,
+    // Real: the image inside a box, without copying the whole volume.
+    imgRASRegion: (box: { min: number[]; max: number[] }): Float32Array =>
+      new Float32Array(
+        (box.max[0] - box.min[0] + 1) *
+          (box.max[1] - box.min[1] + 1) *
+          (box.max[2] - box.min[2] + 1),
+      ),
     calMin: 0,
     calMax: 100,
     robustMin: 0,

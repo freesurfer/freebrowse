@@ -187,8 +187,8 @@ export default function DrawingTab({
                   {/* Magic Wand Max Distance - only show for wand mode */}
                   {drawingOptions.mode === "wand" && (
                     <LabeledSliderWithInput
-                      label="Max Distance (mm)"
-                      value={drawingOptions.magicWandMaxDistanceMM}
+                      label="Max Distance (voxels)"
+                      value={drawingOptions.magicWandMaxDistanceVox}
                       onValueChange={onMagicWandMaxDistanceChange}
                       min={2}
                       max={500}

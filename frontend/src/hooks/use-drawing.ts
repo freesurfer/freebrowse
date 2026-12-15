@@ -138,7 +138,7 @@ export function useDrawing(
   );
   const handleMagicWandMaxDistanceChange = useCallback(
     (value: number) =>
-      setDrawingOptions((prev) => ({ ...prev, magicWandMaxDistanceMM: value })),
+      setDrawingOptions((prev) => ({ ...prev, magicWandMaxDistanceVox: value })),
     [setDrawingOptions],
   );
   const handleMagicWandThresholdChange = useCallback(

@@ -16,7 +16,7 @@ export const createDrawingSlice: StateCreator<DrawingSlice> = (set) => ({
     opacity: 1.0,
     colormap: "draw",
     magicWand2dOnly: true,
-    magicWandMaxDistanceMM: 15,
+    magicWandMaxDistanceVox: 15,
     magicWandThresholdPercent: 0.05,
     filename: "drawing.nii.gz",
   },

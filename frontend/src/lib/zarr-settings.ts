@@ -6,11 +6,18 @@
 import type { BudgetPlan, BudgetPlanName, SwapPolicy } from "@niivue/niivue";
 import type { RenderBackend } from "@/lib/rendering";
 
+/**
+ * The niivue presets FreeBrowse offers. `'slices'` (niivue >= rc.283) is left
+ * out: it places bricks by `placement`, which `budgetPlanFor` does not carry,
+ * and niivue rejects it for a store with no coarse floor level.
+ */
+export type DetailPreset = Exclude<BudgetPlanName, "slices">;
+
 export interface ZarrSettings {
   /** GPU memory for streamed bricks, chosen per backend (see rendering.ts). */
   gpuMemory: Partial<Record<RenderBackend, number>>;
   /** Where the detail goes. */
-  detailPreset: BudgetPlanName;
+  detailPreset: DetailPreset;
   /** Ceiling on the brick count; null takes the preset's own. */
   maxBricks: number | null;
   /** How fast detail falls off away from the focus (1 = slowest). */
@@ -41,7 +48,7 @@ export const MIN_DETAIL_FALLOFF = 0.25;
  * ceiling, falloff and memory over the preset and hands niivue the result.
  */
 export const DETAIL_PRESETS: Record<
-  BudgetPlanName,
+  DetailPreset,
   Pick<BudgetPlan, "focus" | "radius" | "maxBricks"> & {
     label: string;
     description: string;

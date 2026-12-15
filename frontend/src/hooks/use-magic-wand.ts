@@ -1,11 +1,16 @@
 import { useEffect, useRef } from "react";
-import { magicWand, type MagicWandOptions } from "@niivue/nv-ext-drawing";
+import {
+  magicWandRegion,
+  type MagicWandOptions,
+  type MagicWandRegion,
+} from "@niivue/nv-ext-drawing";
 import type {
   BackgroundVolumeAccess,
   DrawingChangedDetail,
   NiiVue,
   NVExtensionContext,
   SlicePointerEvent,
+  VoxelBox,
 } from "@niivue/niivue";
 import { useFreeBrowseStore } from "@/store";
 import type { DrawingOptions } from "@/store/types";
@@ -18,26 +23,37 @@ import type { DrawingOptions } from "@/store/types";
  * but the extension is what gives us the hover preview and the max-distance
  * limit, so FreeBrowse stays on it.
  *
+ * **Only the wand's reach is touched.** The max distance (and 2D-only) keep the
+ * fill inside a box around the seed. `magicWandRegion` copies just that box of
+ * the drawing and of the image to its worker, and `ctx.drawing.updateRegion`
+ * writes back and redraws just that box, so a fill costs the same on a volume of
+ * any size (a whole-volume round trip took about half a second per preview on a
+ * 1057x1024x116 zarr subregion). The image is read with
+ * `ctx.backgroundVolume.imgRASRegion`, never `imgRAS`, which would make a
+ * Float32 copy of the whole volume. The worker is copy-based (postMessage): no
+ * COOP/COEP headers, works in every build target incl. `file://`.
+ *
  * **Hover preview (4c.2):** the fill previews live as the pointer moves and only
  * commits on click. niivue-mono has no separate preview overlay — the preview
- * *is* the drawing bitmap, temporarily. We keep a `committed` snapshot of the
- * pre-preview drawing and always flood FROM it (never from the current preview,
- * so previews don't accumulate); leaving restores the snapshot, clicking makes
- * the preview permanent. All fills apply via `ctx.drawing.update`, which emits
- * `drawingChanged {action:'update'}` — the store adapter repaints, so no adapter
- * change is needed here.
- *
- * This uses the copy-based `magicWand` (worker via postMessage) for both preview
- * and commit — no headers, works in every build target incl. `file://`. The
- * zero-copy `MagicWandShared` preview (faster on large volumes, needs COOP/COEP)
- * is a Phase 7 perf upgrade.
+ * *is* the drawing bitmap, temporarily. We keep the preview's box with the
+ * drawing in it before and after the fill. Each new preview floods from the
+ * drawing *without* the current preview (so previews don't accumulate), then
+ * replaces it in one frame; leaving writes the "before" voxels back, clicking
+ * makes the preview permanent. Writes go through `ctx.drawing.updateRegion`,
+ * which emits `drawingChanged {action:'update'}` — the store adapter repaints,
+ * so no adapter change is needed here.
  *
  * **Undo:** every committed fill pushes one undo snapshot first
- * (`ctx.drawing.pushUndo()`, niivue-mono >= the drawing-undo-snapshot branch), so
- * the drawing tab's Undo reverts a wand fill like a pen stroke. Previews never
- * push. On the preview-then-click path the preview is already in the drawing,
- * so the commit puts the pre-preview bitmap back, pushes, then re-applies it.
+ * (`ctx.drawing.pushUndo()`), so the drawing tab's Undo reverts a wand fill like
+ * a pen stroke. Previews never push. On the preview-then-click path the preview
+ * is already in the drawing, so the commit puts the pre-preview voxels back,
+ * pushes, then re-applies it.
  */
+
+// The extension measures max distance in mm scaled by the voxel size it is
+// handed. FreeBrowse's limit is in voxels (mm is meaningless across zarr pyramid
+// levels and for anisotropic data), so the wand always gets a unit voxel size.
+const UNIT_VOXEL_SIZE: [number, number, number] = [1, 1, 1];
 
 function buildWandOptions(
   opts: DrawingOptions,
@@ -49,11 +65,54 @@ function buildWandOptions(
     percent: opts.magicWandThresholdPercent, // == old clickToSegmentPercent
     calMin: bg.calMin,
     calMax: bg.calMax,
-    maxDistanceMM: opts.magicWandMaxDistanceMM,
+    maxDistanceMM: opts.magicWandMaxDistanceVox, // voxels, see UNIT_VOXEL_SIZE
     is2D: opts.magicWand2dOnly,
     sliceAxis: sliceType, // 0/1/2 axial/coronal/sagittal, matches sliceType
     penValue: opts.penValue, // wand writes the current pen value
   };
+}
+
+/**
+ * Flood from the drawing layer's *current* bitmap, within the wand's reach.
+ * Resolves with the box and its voxels before/after the fill; nothing is written
+ * to the drawing. Null without a drawing layer or volume, or for a seed outside
+ * the volume. The drawing and image are read before the promise is returned.
+ */
+function fillRegion(
+  ctx: NVExtensionContext,
+  opts: DrawingOptions,
+  seed: [number, number, number],
+  sliceType: number,
+): Promise<MagicWandRegion | null> {
+  const bg = ctx.backgroundVolume;
+  const drawing = ctx.drawing;
+  if (!bg || !drawing) return Promise.resolve(null);
+  return magicWandRegion(
+    seed,
+    drawing.bitmap,
+    drawing.dims,
+    (box) => bg.imgRASRegion(box),
+    buildWandOptions(opts, bg, sliceType),
+    UNIT_VOXEL_SIZE,
+  );
+}
+
+/** Copy a box-shaped block (x fastest) into a whole-volume bitmap, in place. */
+function writeBox(
+  bitmap: Uint8Array,
+  dims: { dimX: number; dimY: number },
+  box: VoxelBox,
+  voxels: Uint8Array,
+): void {
+  const sx = box.max[0] - box.min[0] + 1;
+  let src = 0;
+  for (let z = box.min[2]; z <= box.max[2]; z++) {
+    for (let y = box.min[1]; y <= box.max[1]; y++) {
+      const dst = box.min[0] + dims.dimX * (y + dims.dimY * z);
+      bitmap.set(voxels.subarray(src, src + sx), dst);
+      src += sx;
+    }
+  }
 }
 
 /**
@@ -68,19 +127,11 @@ export async function runMagicWand(
   seed: [number, number, number],
   sliceType: number,
 ): Promise<void> {
-  const bg = ctx.backgroundVolume;
   const drawing = ctx.drawing;
-  if (!bg?.imgRAS || !drawing) return;
-  const { bitmap } = await magicWand(
-    seed,
-    drawing.bitmap,
-    drawing.dims,
-    bg.imgRAS,
-    buildWandOptions(opts, bg, sliceType),
-    drawing.voxelSizeMM,
-  );
+  const region = await fillRegion(ctx, opts, seed, sliceType);
+  if (!drawing || !region) return;
   drawing.pushUndo(); // one snapshot per committed fill
-  drawing.update(bitmap);
+  drawing.updateRegion(region.box, region.voxels);
 }
 
 /**
@@ -89,9 +140,9 @@ export async function runMagicWand(
  * re-subscribes).
  */
 export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
-  // Snapshot of the drawing bitmap before the active preview (null = no active
-  // preview; the live drawing bitmap is the truth). Flood base for previews.
-  const committedRef = useRef<Uint8Array | null>(null);
+  // The preview now in the drawing: its box, and the drawing in that box before
+  // and after the fill (null = no active preview; the drawing is the truth).
+  const previewRef = useRef<MagicWandRegion | null>(null);
   // One worker call in flight at a time; latest hovered seed waits its turn.
   const busyRef = useRef(false);
   const pendingRef = useRef<{
@@ -108,28 +159,27 @@ export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
     const ctx = nv.createExtensionContext();
     const opts = () => useFreeBrowseStore.getState().drawingOptions;
 
-    // Flood from the committed snapshot and paint the preview.
+    // Flood from the drawing without its current preview, then swap previews.
     const previewAt = async (
       seed: [number, number, number],
       sliceType: number,
     ): Promise<void> => {
       const drawing = ctx.drawing;
-      const bg = ctx.backgroundVolume;
-      if (!drawing || !bg?.imgRAS) return;
-      if (committedRef.current == null) {
-        committedRef.current = drawing.bitmap.slice(); // snapshot the truth
-      }
+      if (!drawing) return;
       const myGen = genRef.current;
-      const { bitmap } = await magicWand(
-        seed,
-        committedRef.current, // magicWand copies its buffer, so this stays intact
-        drawing.dims,
-        bg.imgRAS,
-        buildWandOptions(opts(), bg, sliceType),
-        drawing.voxelSizeMM,
-      );
-      if (myGen !== genRef.current) return; // left / invalidated mid-flight
-      drawing.update(bitmap);
+      // The wand reads its box before returning the promise: take the current
+      // preview out for just that long, so the fill starts from the committed
+      // drawing. The bitmap ends up unchanged, so nothing is redrawn.
+      const shown = previewRef.current;
+      if (shown) writeBox(drawing.bitmap, drawing.dims, shown.box, shown.before);
+      const pending = fillRegion(ctx, opts(), seed, sliceType);
+      if (shown) writeBox(drawing.bitmap, drawing.dims, shown.box, shown.voxels);
+      const region = await pending;
+      if (!region || myGen !== genRef.current) return; // left / invalidated mid-flight
+      // Old preview out, new one in: both land in the same frame (no flicker).
+      if (shown) drawing.updateRegion(shown.box, shown.before);
+      drawing.updateRegion(region.box, region.voxels);
+      previewRef.current = region;
     };
 
     // Process the latest pending position; re-pump when the worker frees up.
@@ -147,7 +197,7 @@ export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
 
     const onMove = (e: CustomEvent<SlicePointerEvent>): void => {
       if (opts().mode !== "wand") return;
-      if (!ctx.drawing || !ctx.backgroundVolume?.imgRAS) return;
+      if (!ctx.drawing || !ctx.backgroundVolume) return;
       pendingRef.current = {
         seed: e.detail.voxel,
         sliceType: e.detail.sliceType,
@@ -158,29 +208,28 @@ export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
     const onLeave = (): void => {
       genRef.current++; // discard any in-flight preview
       pendingRef.current = null;
-      if (committedRef.current != null) {
-        ctx.drawing?.update(committedRef.current); // clear the preview
-        committedRef.current = null;
-      }
+      const shown = previewRef.current;
+      previewRef.current = null;
+      if (shown) ctx.drawing?.updateRegion(shown.box, shown.before); // clear the preview
     };
 
     const onUp = (e: CustomEvent<SlicePointerEvent>): void => {
       if (opts().mode !== "wand") return;
-      if (!ctx.drawing || !ctx.backgroundVolume?.imgRAS) return;
+      if (!ctx.drawing || !ctx.backgroundVolume) return;
       pendingRef.current = null;
-      if (committedRef.current != null) {
+      const shown = previewRef.current;
+      if (shown) {
         // An active preview already shows the fill at this location — commit
         // it. The preview is already in the drawing, so to make the commit
-        // undoable: put the pre-preview bitmap back, push the undo snapshot,
-        // re-apply the preview. Any in-flight preview is intentionally NOT
-        // discarded (it lands the same commit); the snapshot is dropped so the
-        // next hover re-snapshots.
+        // undoable: put the pre-preview voxels back, push the undo snapshot,
+        // re-apply the preview. An in-flight preview was computed from the
+        // drawing before this commit, so it is discarded.
         const drawing = ctx.drawing;
-        const preview = drawing.bitmap.slice();
-        drawing.update(committedRef.current);
+        genRef.current++;
+        previewRef.current = null;
+        drawing.updateRegion(shown.box, shown.before);
         drawing.pushUndo();
-        drawing.update(preview);
-        committedRef.current = null;
+        drawing.updateRegion(shown.box, shown.voxels);
       } else if (!busyRef.current) {
         // No hover preview happened (e.g. a bare click) — one-shot commit.
         busyRef.current = true;
@@ -195,12 +244,13 @@ export function useMagicWand(nvRef: React.RefObject<NiiVue | null>): void {
       }
     };
 
-    // External drawing edits (undo/close/load) invalidate the snapshot. Our own
-    // preview/commit updates use action 'update', which we ignore.
+    // External drawing edits (undo/close/load) invalidate the preview: the
+    // drawing no longer holds it. Our own preview/commit updates use action
+    // 'update', which we ignore.
     const onDrawingChanged = (e: CustomEvent<DrawingChangedDetail>): void => {
       if (e.detail?.action === "update") return;
       genRef.current++;
-      committedRef.current = null;
+      previewRef.current = null;
     };
 
     ctx.on("slicePointerMove", onMove);
